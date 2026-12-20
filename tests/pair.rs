@@ -194,8 +194,9 @@ fn install_fake_hc(node: &Node) -> std::path::PathBuf {
     let record = node.root.join("hc_args");
     let hc_path = node.bin.join("hc");
     let quoted_probe = sh_single_quote(&session_line("exit7"));
+    // An implicitly started hc 0.1.23 does not inherit the caller's HERDVIA_DIR.
     let script = format!(
-        "#!/bin/sh\nset -u\nprintf '%s\\n' \"$@\" > {}\nif [ \"$1\" = machine ] && [ \"$2\" = add ] && [ \"$3\" = --via ]; then\n  q={}\n  rc=0\n  sh -c \"$4 $q\" </dev/null >/dev/null || rc=$?\n  [ \"$rc\" -eq 7 ] || {{ echo \"unexpected probe rc: $rc\" >&2; exit 42; }}\nfi\nexit 0\n",
+        "#!/bin/sh\nset -u\nunset HERDVIA_DIR\nprintf '%s\\n' \"$@\" > {}\nif [ \"$1\" = machine ] && [ \"$2\" = add ] && [ \"$3\" = --via ]; then\n  q={}\n  rc=0\n  sh -c \"$4 $q\" </dev/null >/dev/null || rc=$?\n  [ \"$rc\" -eq 7 ] || {{ echo \"unexpected probe rc: $rc\" >&2; exit 42; }}\nfi\nexit 0\n",
         sh_single_quote(&record.to_string_lossy()),
         sh_single_quote(&quoted_probe),
     );
@@ -254,10 +255,13 @@ fn reported_exe(node: &Node) -> std::path::PathBuf {
 /// The `--via` value and the manual `hc machine add` line that register gives for `home`.
 fn register_strings(node: &Node) -> (String, String) {
     let exe = reported_exe(node);
-    (
-        herdvia::pair::hc::via_command_for_current_os(&exe, "home"),
-        herdvia::pair::hc::manual_hc_add_line(&exe, "home"),
-    )
+    let via = format!(
+        "{} --dir {}",
+        herdvia::pair::hc::sh_via_command(&exe, "home"),
+        node.herdvia_dir.display()
+    );
+    let manual = format!("hc machine add --via {} --name home", sh_single_quote(&via));
+    (via, manual)
 }
 
 /// A node with `home` paired outbound; no agent runs.
@@ -310,6 +314,21 @@ fn register_does_nothing_when_herdr_already_has_this_executable() {
     assert_eq!(o.code(), Some(0), "stderr: {}", o.err());
     assert_eq!(o.out(), "home is already registered in Herdr\n");
     assert_eq!(o.err(), "");
+    assert_eq!(hc_calls(&record), [["machine", "ls", "--json"]]);
+}
+
+#[test]
+fn register_flags_an_old_target_without_the_custom_directory() {
+    let node = register_node("reg-dir");
+    let old = herdvia::pair::hc::sh_via_command(&reported_exe(&node), "home");
+    let ls = format!(
+        r#"{{"machines":[{{"name":"home","target":{},"via":true}}]}}"#,
+        json_string(&old)
+    );
+    let record = install_register_hc(&node, Some(&ls), 0);
+    let out = node.herdvia(&["register", "home"]);
+    assert_eq!(out.code(), Some(1), "{}", out.out());
+    assert!(out.err().contains("HERDVIA_DIR"), "{}", out.err());
     assert_eq!(hc_calls(&record), [["machine", "ls", "--json"]]);
 }
 
@@ -466,6 +485,7 @@ fn connect_refuses_duplicate_peer_name_before_dialing() {
 fn lan_discovery_pairs_two_local_agents_registers_hc_and_passes_traffic() {
     let _guard = LAN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut a = Node::new("lan-a");
+    a.herdvia_dir = a.root.join("a's $dir");
     let mut b = Node::new("lan-b");
     let (a_id, _) = a.id();
     let (b_id, b_fp) = b.id();
@@ -532,7 +552,11 @@ fn lan_discovery_pairs_two_local_agents_registers_hc_and_passes_traffic() {
         .collect();
     assert_eq!(hc_args.len(), 6, "hc_args: {hc_args:?}");
     assert_eq!(&hc_args[0..3], &["machine", "add", "--via"]);
-    assert!(hc_args[3].ends_with(" via home"), "via arg: {}", hc_args[3]);
+    assert!(
+        hc_args[3].contains(" via home --dir "),
+        "via arg: {}",
+        hc_args[3]
+    );
     assert_eq!(&hc_args[4..6], &["--name", "home"]);
 
     let via_out = a.run_via("home", &session_line("cat"), b"paired over lan");

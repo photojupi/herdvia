@@ -182,7 +182,7 @@ example: herdvia doctor
 "
         }
         "via" => {
-            "usage: herdvia via <peer> <line>
+            "usage: herdvia via <peer> [--dir <path>] <line>
 
 Internal: hc runs this for machines added with --via. It is not meant to be run by hand.
 "

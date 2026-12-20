@@ -10,6 +10,8 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
+pub(crate) use unix::connect as connect_override;
+#[cfg(unix)]
 pub use unix::*;
 #[cfg(windows)]
 pub use windows::*;
@@ -18,7 +20,7 @@ use std::{ffi::OsString, io, path::PathBuf};
 
 /// The HERDVIA_DIR value as the data directory. An empty or relative value would
 /// follow the current directory, so only an absolute path is accepted.
-fn override_dir(value: OsString) -> io::Result<PathBuf> {
+pub(crate) fn override_dir(value: OsString) -> io::Result<PathBuf> {
     let dir = PathBuf::from(value);
     if dir.is_absolute() {
         Ok(dir)

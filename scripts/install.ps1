@@ -27,7 +27,7 @@ function Fail($why) { throw "herdvia install: $why" }
 $repo = "https://github.com/photojupi/herdvia/releases"
 $archive = "herdvia-windows-x64.zip"
 # The herdr-core version herdvia was verified with.
-$herdrVersion = "0.1.22"
+$herdrVersion = "0.1.23"
 
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "AMD64") { Fail "there is a prebuilt herdvia only for x64 Windows; this is $arch. Nothing was changed." }

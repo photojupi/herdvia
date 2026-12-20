@@ -289,6 +289,7 @@ async fn handle_listen_outcome<S: tokio::io::AsyncRead + Unpin>(
 
 pub async fn run_connect(name: String, invite: Option<String>) -> io::Result<i32> {
     let dir = ipc::data_dir()?;
+    let via = hc::via_command(&name)?;
 
     let (target_id, mode, token, direct_addr): (EndpointId, &str, [u8; 16], Option<SocketAddr>) =
         if let Some(ref raw_invite) = invite {
@@ -511,8 +512,7 @@ pub async fn run_connect(name: String, invite: Option<String>) -> io::Result<i32
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    let exe = std::env::current_exe()?;
-    match hc::register_machine(&exe, &name).await {
+    match hc::register_machine(&via, &name).await {
         HcResult::Added => {
             let _ = writeln!(
                 io::stdout(),
@@ -555,11 +555,18 @@ pub async fn run_register(name: String) -> io::Result<i32> {
         ));
     }
 
-    let exe = std::env::current_exe()?;
-    match hc::listed_machine(&exe, &name).await {
+    let via = hc::via_command(&name)?;
+    match hc::listed_machine(&via, &name).await {
         Some(Listed::Same) => {
             let _ = writeln!(io::stdout(), "{name} is already registered in Herdr");
             return Ok(0);
+        }
+        Some(Listed::OtherDirectory) => {
+            let _ = writeln!(
+                io::stderr(),
+                "herdvia: Herdr's {name} uses a different or missing HERDVIA_DIR. Check hc machine ls --json. To replace that entry, run hc machine rm {name}, then herdvia register {name} with the intended HERDVIA_DIR"
+            );
+            return Ok(1);
         }
         Some(Listed::OtherHerdvia(old)) => {
             let _ = writeln!(
@@ -578,7 +585,7 @@ pub async fn run_register(name: String) -> io::Result<i32> {
         None => {}
     }
 
-    match hc::register_machine(&exe, &name).await {
+    match hc::register_machine(&via, &name).await {
         HcResult::Added => {
             let _ = writeln!(io::stdout(), "Registered machine '{name}' in Herdr.");
             Ok(0)

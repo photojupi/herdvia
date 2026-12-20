@@ -2,7 +2,7 @@ use crate::{ipc, log};
 use std::{
     env,
     ffi::OsStr,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -27,6 +27,8 @@ pub enum HcResult {
 pub enum Listed {
     /// Reached with the command this executable would register.
     Same,
+    /// The same executable and peer, but a different or missing data directory.
+    OtherDirectory,
     /// Reached through another herdvia executable, as hc prints that program.
     OtherHerdvia(String),
     /// A machine by that name that does not go through herdvia to that peer (it may still use
@@ -94,23 +96,38 @@ pub fn windows_via_command(exe: &Path, peer: &str) -> String {
     format!("{} via {peer}", quote_windows_arg(&exe_str))
 }
 
-pub fn via_command_for_current_os(exe: &Path, peer: &str) -> String {
-    if cfg!(windows) {
-        windows_via_command(exe, peer)
+// hc 0.1.23 can start the core without the caller's environment. Keep the override
+// in the local command, never in the remote connect line.
+pub fn via_command(peer: &str) -> io::Result<String> {
+    let exe = env::current_exe()?;
+    let mut via = if cfg!(windows) {
+        windows_via_command(&exe, peer)
     } else {
-        sh_via_command(exe, peer)
+        sh_via_command(&exe, peer)
+    };
+    if let Some(dir) = env::var_os("HERDVIA_DIR") {
+        let dir = dir.to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "hc needs a UTF-8 HERDVIA_DIR")
+        })?;
+        let quote = if cfg!(windows) {
+            quote_windows_arg
+        } else {
+            sh_quote
+        };
+        via.push_str(" --dir ");
+        via.push_str(&quote(dir));
     }
+    Ok(via)
 }
 
-pub fn windows_manual_hc_add_line(exe: &Path, peer: &str) -> String {
-    let via = windows_via_command(exe, peer);
+pub fn windows_manual_hc_add_line(via: &str, peer: &str) -> String {
     if !via.contains('"') {
         format!(
             "hc machine add --via '{}' --name {peer}",
             via.replace('\'', "''")
         )
     } else {
-        let cmd_token = quote_windows_arg(&via);
+        let cmd_token = quote_windows_arg(via);
         let inner = &cmd_token[1..cmd_token.len() - 1];
         format!(
             "& {{ $PSNativeCommandArgumentPassing = 'Legacy'; hc machine add --via '{}' --name {peer} }}",
@@ -119,19 +136,18 @@ pub fn windows_manual_hc_add_line(exe: &Path, peer: &str) -> String {
     }
 }
 
-pub fn sh_manual_hc_add_line(exe: &Path, peer: &str) -> String {
-    let via = sh_via_command(exe, peer);
+pub fn sh_manual_hc_add_line(via: &str, peer: &str) -> String {
     format!(
         "hc machine add --via '{}' --name {peer}",
         via.replace('\'', r"'\''")
     )
 }
 
-pub fn manual_hc_add_line(exe: &Path, peer: &str) -> String {
+pub fn manual_hc_add_line(via: &str, peer: &str) -> String {
     if cfg!(windows) {
-        windows_manual_hc_add_line(exe, peer)
+        windows_manual_hc_add_line(via, peer)
     } else {
-        sh_manual_hc_add_line(exe, peer)
+        sh_manual_hc_add_line(via, peer)
     }
 }
 
@@ -217,23 +233,17 @@ async fn run_hc(hc_path: &Path, args: &[&str]) -> HcRun {
     }
 }
 
-pub async fn register_machine(exe: &Path, peer: &str) -> HcResult {
-    let manual_cmd = manual_hc_add_line(exe, peer);
+pub async fn register_machine(via: &str, peer: &str) -> HcResult {
+    let manual_cmd = manual_hc_add_line(via, peer);
     let Some(hc_path) = find_hc() else {
         return HcResult::MissingHc { manual_cmd };
     };
-    let via_cmd = via_command_for_current_os(exe, peer);
     let failed = |reason, timed_out| HcResult::Failed {
         reason,
         manual_cmd: manual_cmd.clone(),
         timed_out,
     };
-    match run_hc(
-        &hc_path,
-        &["machine", "add", "--via", &via_cmd, "--name", peer],
-    )
-    .await
-    {
+    match run_hc(&hc_path, &["machine", "add", "--via", via, "--name", peer]).await {
         HcRun::Exited(output) if output.status.success() => HcResult::Added,
         HcRun::Exited(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -254,7 +264,7 @@ pub async fn register_machine(exe: &Path, peer: &str) -> HcResult {
 
 /// What `hc machine ls --json` says about `peer`. None when hc is missing, fails, prints
 /// something this cannot read, or does not list `peer`: the caller then just adds it.
-pub async fn listed_machine(exe: &Path, peer: &str) -> Option<Listed> {
+pub async fn listed_machine(via: &str, peer: &str) -> Option<Listed> {
     let hc_path = find_hc()?;
     let HcRun::Exited(output) = run_hc(&hc_path, &["machine", "ls", "--json"]).await else {
         return None;
@@ -263,7 +273,7 @@ pub async fn listed_machine(exe: &Path, peer: &str) -> Option<Listed> {
         return None;
     }
     let machines = machines(std::str::from_utf8(&output.stdout).ok()?)?;
-    classify(&machines, peer, &via_command_for_current_os(exe, peer))
+    classify(&machines, peer, via)
 }
 
 /// One entry of `hc machine ls --json`, with the fields `register` looks at.
@@ -286,7 +296,17 @@ fn classify(machines: &[Machine], peer: &str, expected: &str) -> Option<Listed> 
         return Some(Listed::Same);
     }
     // The program part, as hc prints it: quoted when the path needs it.
-    let program = target.strip_suffix(&format!(" via {peer}"));
+    let suffix = format!(" via {peer}");
+    let with_dir = format!("{suffix} --dir ");
+    let program = target
+        .strip_suffix(&suffix)
+        .or_else(|| target.split_once(&with_dir).map(|(p, _)| p));
+    if let Some(program) = program
+        && let Some(args) = expected.strip_prefix(program)
+        && (args == suffix || args.starts_with(&with_dir))
+    {
+        return Some(Listed::OtherDirectory);
+    }
     let file = program
         .and_then(program_word)
         .and_then(|p| p.rsplit(['/', '\\']).next());
@@ -731,6 +751,10 @@ mod tests {
             classify(&[machine("home", target, via)], "home", expected)
         };
         assert_eq!(check(Some(expected), Some(true)), Some(Listed::Same));
+        assert_eq!(
+            check(Some(&format!("{expected} --dir /tmp/old")), Some(true)),
+            Some(Listed::OtherDirectory)
+        );
         for (target, old) in [
             ("/Users/me/old/herdvia via home", "/Users/me/old/herdvia"),
             ("'/tmp/my bin/herdvia' via home", "'/tmp/my bin/herdvia'"),
@@ -1051,7 +1075,7 @@ mod tests {
         for raw_exe in cases {
             let exe = Path::new(raw_exe);
             let expected_via = windows_via_command(exe, "home");
-            let ps_line = windows_manual_hc_add_line(exe, "home");
+            let ps_line = windows_manual_hc_add_line(&expected_via, "home");
 
             for ps7 in [false, true] {
                 let raw_cmd = simulate_powershell_to_cmd_line(&ps_line, ps7);
@@ -1076,7 +1100,7 @@ mod tests {
     fn manual_hc_add_line_is_pasteable() {
         #[cfg(unix)]
         {
-            let line = manual_hc_add_line(Path::new("/tmp/my bin/herdvia"), "home");
+            let line = manual_hc_add_line("'/tmp/my bin/herdvia' via home", "home");
             let script = format!(
                 "hc() {{ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" \"$6\"; }}; {line}"
             );
@@ -1124,7 +1148,7 @@ mod tests {
             ] {
                 let exe = Path::new(raw_exe);
                 let expected_via = windows_via_command(exe, "home");
-                let line = manual_hc_add_line(exe, "home");
+                let line = manual_hc_add_line(&expected_via, "home");
 
                 for shell in ["powershell.exe", "pwsh.exe"] {
                     let Ok(out) = std::process::Command::new(shell)

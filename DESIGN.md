@@ -44,6 +44,14 @@ SSH 서버·VPN 없이, 서로 다른 공유기 뒤의 PC를 Herdr 사이드바�
   - 호출하는 쪽의 via를 강제로 끝내자 받는 쪽의 `connect` 자식이 사라지고 새 자식이 떴다(3초 뒤에 확인). 원격 터미널은 살아 있었다.
 - 재지 못한 것: relay 경로, 0.1.21과 0.1.22를 섞은 경우.
 
+## hc 0.1.23 확인 (2026-12-20)
+
+- v0.1.22와 v0.1.23의 `machines.rs`, `cli/machine.rs`, `addr.rs`가 같다. macOS에서 실제 hc의 인자를 기록해 Unix와 Windows용 기본·세션 지정 줄 4개가 기존 허용 목록과 일치함을 확인했다. Windows 줄은 첫 시도에 Windows의 응답을 모사해 받았다.
+- macOS 한 대에 두 코어와 에이전트를 격리했다. herdvia 0.1.6으로 기본·세션 지정 연결, 중복 등록 판별, `hc exec`와 종료 코드, `hc run`, 8 MiB `hc put` 전후의 SHA-256 일치를 확인했다. 직접 연결이었다.
+- `HERDVIA_DIR`을 사용한 경우 macOS에서 0.1.22는 정상 등록됐지만 0.1.23은 코어가 자동 시작될 때 이 값을 잃어 기본 폴더의 소켓을 찾았다. 미리 같은 환경에서 `hc server start`를 실행하면 등록됐다.
+- herdvia 0.1.7은 `connect`와 `register`가 만드는 로컬 명령에만 `--dir <경로>`를 추가한다. UTF-8 절대 경로를 OS 규칙대로 인용해 한 인자로 넘긴다. Unix는 해당 폴더의 소켓을, Windows는 그 경로가 포함된 이름의 파이프를 쓴다. `HERDVIA_DIR`이 없으면 기존 등록 형식을 유지한다.
+- 수정 후 macOS에서 별도 폴더로 등록하고 중복 등록을 확인했다. 코어를 멈춘 뒤 `HERDVIA_DIR` 없이 자동 시작해도 기존 등록을 통해 원격 명령이 실행됐다.
+
 ## 구성
 
 실행 파일 하나 `herdvia`, 단일 crate.
@@ -51,7 +59,7 @@ SSH 서버·VPN 없이, 서로 다른 공유기 뒤의 PC를 Herdr 사이드바�
 | 명령 | 역할 |
 |---|---|
 | `herdvia agent` | 상주 프로그램(포그라운드). 로컬 통신 통로를 열고 요청을 처리한다 |
-| `herdvia via <피어> <줄>` | hc가 부르는 통로. 로컬 에이전트에 붙어 바이트를 중계한다 |
+| `herdvia via <피어> [--dir <경로>] <줄>` | hc가 부르는 통로. 로컬 에이전트에 붙어 바이트를 중계한다 |
 
 `id`, `allow`, `revoke`, `status`, `agent install`은 M3 이후에 넣는다.
 
@@ -729,8 +737,9 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
 
 1. `peers`를 읽는다(키를 만들지 않는다). 그 이름의 피어가 없거나 outbound 권한이 없으면 `no outbound peer named <이름>; pair it with herdvia connect first`로 실패한다(255).
 2. `hc`를 `connect`와 같은 방법으로 찾고, 있으면 `hc machine ls --json`(15초 제한)을 실행해 그 이름의 머신을 본다. 의존성을 늘리지 않으려고 JSON은 작은 전용 읽기 함수로 `machines` 배열 항목의 `name`, `target`, `via`만 읽는다.
-   - `via`가 true이고 `target`이 이 실행 파일로 `connect`가 만들 `--via` 값(현재 실행 파일 경로와 ` via <이름>`, OS 규칙대로 인용)과 정확히 같으면 표준 출력에 `<이름> is already registered in Herdr`를 쓰고 0으로 끝난다. `hc machine add`는 실행하지 않는다.
-   - `via`가 true이고 `target`이 ` via <이름>`으로 끝나며 그 앞 프로그램의 파일 이름이 `herdvia`나 `herdvia.exe`(이것만 ASCII 대소문자 무시. Windows 파일 이름 규칙)이지만 경로가 다르면(옮긴 설치, 빌드 폴더의 실행 파일)
+   - `via`가 true이고 `target`이 이 실행 파일로 `connect`가 만들 `--via` 값(현재 실행 파일 경로와 ` via <이름>`, 지정했다면 ` --dir <경로>`까지 OS 규칙대로 인용)과 정확히 같으면 표준 출력에 `<이름> is already registered in Herdr`를 쓰고 0으로 끝난다. `hc machine add`는 실행하지 않는다.
+   - 같은 실행 파일과 피어라도 `--dir`의 유무나 값이 다르면 등록을 변경하지 않고 해당 항목을 확인해 다시 등록하도록 안내한 뒤 1로 끝난다.
+   - `via`가 true이고 `--dir`을 제외한 `target`이 ` via <이름>`으로 끝나며 그 앞 프로그램의 파일 이름이 `herdvia`나 `herdvia.exe`(이것만 ASCII 대소문자 무시. Windows 파일 이름 규칙)이지만 경로가 다르면(옮긴 설치, 빌드 폴더의 실행 파일)
      `Herdr's <이름> uses another herdvia executable (<hc가 보여 준 프로그램>); remove it with hc machine rm <이름>, then run herdvia register <이름>`으로 1로 끝난다.
      옛 경로를 건강한 등록으로 보이면 안 되고, `hc machine rm`을 대신 실행하지는 않는다.
      프로그램은 한 단어여야 한다. 인용하지 않았으면 ASCII 공백이 없고, 인용했으면 따옴표 한 쌍으로 감싼 문자열 하나다(작은따옴표 안의 `'\''`는 `sh_quote`가 쓰는 대로 따옴표 하나로 본다).
@@ -799,7 +808,7 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
 - 워크플로의 액션은 모두 커밋 SHA로 고정하고 버전은 주석으로 단다. 태그가 옮겨져도 다른 코드가 빌드에 들어오지 않게 하려는 것이다.
   Dependabot은 github-actions만 매주 확인해 고정 SHA를 올리는 PR을 연다(cargo 의존성 PR은 열지 않는다).
 - 의존성 권고는 audit.yml이 매주, 수동 실행, main에서 `Cargo.lock`이 바뀔 때 `cargo audit --deny warnings`로 확인한다(unmaintained·yanked도 실패).
-  Linux 전용 빌드 도구인 paste(RUSTSEC-2024-0436)만 무시한다. 새 권고가 무관한 PR을 깨지 않도록 pull_request에는 걸지 않는다.
+  Windows의 간접 의존성인 chrono의 유지보수 중단 공지(RUSTSEC-2026-0543)만 무시한다. 새 권고가 무관한 PR을 깨지 않도록 pull_request에는 걸지 않는다.
 - CI의 macOS 잡은 단위 테스트와, 공개 n0 릴레이·주소 조회 없이 도는 통합 테스트(루프백 LAN 페어링 포함, 이름으로 나열한다)를 PR마다 돌린다.
   나머지 통합 테스트는 공개 n0 릴레이와 주소 조회가 필요하고 연결을 30~45초까지 기다리므로, integration.yml이 매주와 수동 실행 때 전체를 돌린다(PR 필수 검사가 아니다).
   Windows 단위 테스트는 M5a의 windows 잡이다.
@@ -848,7 +857,7 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
   5. herdr-core. 에이전트가 실제로 찾는 위치를 본다. Windows는 `%USERPROFILE%\AppData\Local\Programs\herdr-core\herdr-core.exe`,
      macOS는 LaunchAgent가 주는 PATH(`~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`)의 실행 가능한 파일, 그 밖의 Unix는 현재 PATH와 `~/.local/bin`이다.
      macOS에서 현재 PATH에만 있으면 warn하고 `~/.local/bin/herdr-core`로 링크하는 `mkdir -p … && ln -s …` 명령을 쓴다. 현재 PATH의 빈 항목과 상대 경로 항목은 건너뛰므로, 표시하는 경로와 링크 대상은 절대 경로다. 그런 항목은 현재 폴더를 가리키는데, 에이전트는 그 폴더에서 실행되지 않고 doctor는 찾은 파일을 실행하므로, 남이 파일을 둘 수 있는 폴더에서 doctor를 실행하면 그 폴더의 `herdr-core`가 실행되기 때문이다. `listen`이 시작할 때 하는 같은 점검도 이 탐색을 쓰고, `connect`가 `hc machine add`를 위해 `hc`를 찾을 때도 같은 이유로 그런 항목을 건너뛴다. 어디에도 없으면 fail이고 Herdr 설치 스크립트를 안내한다(설치는 하지 않는다).
-     찾으면 `--version` 첫 줄의 마지막 단어를 버전으로 읽는다. 검증 버전(상수 `VERIFIED_CORE_VERSION`, `0.1.22`)과 다르면 warn(connect 줄이 바뀌었으면 원격이 거부한다. 로그의 `rejected command`를 보라). 실행이 실패해도 warn.
+     찾으면 `--version` 첫 줄의 마지막 단어를 버전으로 읽는다. 검증 버전(상수 `VERIFIED_CORE_VERSION`, `0.1.23`)과 다르면 warn(connect 줄이 바뀌었으면 원격이 거부한다. 로그의 `rejected command`를 보라). 실행이 실패해도 warn.
   6. 자동 시작. macOS는 plist의 `ProgramArguments` 첫 값, Windows는 Run 값을 읽기만 한다(`launchctl`은 부르지 않는다).
      등록이 없거나 다른 실행 파일을 가리키면 warn(`agent install`을 다시 실행). Windows는 Run 값을 `install`이 쓸 명령과 ASCII 대소문자를 무시하고 비교한다. Linux는 지원하지 않는다는 warn. Windows에서 관리자 권한으로 돌고 있으면 `agent install`이 거부된다는 warn을 한 줄 더 쓴다.
   7. 에이전트. 제어 요청 `doctor`를 보낸다. 응답이 없으면 fail. 버전이나 실행 파일 경로가 이 실행 파일과 다르면 warn(업그레이드 뒤 다시 시작하지 않은 경우).
@@ -898,7 +907,7 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
   `connect --help <초대>`, `allow --help <EndpointId> ...`, `accept --help <지문> ...`(`-h`도 같다)은 `--help and -h cannot be peer names`로 거부한다(255).
   `listen`이 상대 호스트명을 기본 이름으로 쓸 때는 접미사를 붙인다(위 "흐름과 종료 코드" 6).
 - 인자 오류는 예전처럼 usage 줄을 stderr에 쓰고 255로 끝난다. 그 줄은 새 명령을 넣어
-  `usage: herdvia agent [install|uninstall|reload] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help`이다
+  `usage: herdvia agent [install|uninstall|reload] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> [--dir <path>] <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help`이다
   (Windows는 `agent [install|uninstall|reload|--log]`).
 
 ## 단계

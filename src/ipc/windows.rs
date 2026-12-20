@@ -87,7 +87,7 @@ pub fn listen(dir: &Path) -> io::Result<Listener> {
     // The pipe name follows how HERDVIA_DIR is spelled; this lock follows the directory.
     let lock = lock_agent(dir)?;
     let sid = current_sid()?;
-    let name = name_for_dir(&sid, dir)?;
+    let name = name_for_dir(&sid, env::var_os("HERDVIA_DIR").map(|_| dir))?;
     let next = create_pipe(&name, &sid, true).map_err(|err| {
         if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
             in_use(pipe_owner(&name).as_deref(), &sid)
@@ -168,8 +168,16 @@ fn pipe_owner(name: &str) -> io::Result<String> {
 }
 
 pub async fn connect(dir: &Path) -> io::Result<ClientStream> {
+    if env::var_os("HERDVIA_DIR").is_some() {
+        connect_override(dir).await
+    } else {
+        connect_default().await
+    }
+}
+
+pub(crate) async fn connect_override(dir: &Path) -> io::Result<ClientStream> {
     let sid = current_sid()?;
-    let name = name_for_dir(&sid, dir)?;
+    let name = name_for_dir(&sid, Some(dir))?;
     connect_named(&name, &sid).await
 }
 
@@ -1034,9 +1042,11 @@ fn lock_byte(lock: &File, flags: LOCK_FILE_FLAGS) -> io::Result<()> {
     Ok(())
 }
 
-fn name_for_dir(sid: &str, dir: &Path) -> io::Result<String> {
-    let directory = env::var_os("HERDVIA_DIR")
-        .map(|_| std::path::absolute(dir).map(|p| p.as_os_str().encode_wide().collect::<Vec<_>>()))
+fn name_for_dir(sid: &str, dir: Option<&Path>) -> io::Result<String> {
+    let directory = dir
+        .map(|dir| {
+            std::path::absolute(dir).map(|p| p.as_os_str().encode_wide().collect::<Vec<_>>())
+        })
         .transpose()?;
     Ok(pipe_name(sid, directory.as_deref()))
 }
@@ -1310,6 +1320,18 @@ mod tests {
             .unwrap()
             .as_nanos();
         format!(r"\\.\pipe\herdvia-test-{}-{nanos}", std::process::id())
+    }
+
+    #[tokio::test]
+    async fn explicit_via_directory_connects_to_its_own_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let sid = current_sid().unwrap();
+        let path = std::path::absolute(dir.path()).unwrap();
+        let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+        let name = pipe_name(&sid, Some(&wide));
+        let server = create_pipe(&name, &sid, true).unwrap();
+        let _client = connect_override(dir.path()).await.unwrap();
+        server.connect().await.unwrap();
     }
 
     #[tokio::test]

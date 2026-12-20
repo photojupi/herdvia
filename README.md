@@ -70,7 +70,7 @@ When you register a remote computer in Herdr (`hc machine add --via <command>`),
 
 1. **Persistent background agent (`herdvia agent`):** Runs in your user session on each machine, holds the machine's cryptographic identity (`EndpointId`), and maintains encrypted QUIC connections to allowed peers.
 2. **Mutual trust (`listen` / `connect`, or `allow` / `accept`):** Unknown peers are always rejected. Interactive pairing (`herdvia listen` + `herdvia connect`) shows a 6-digit verification code on both screens. Machine B allows sessions from Machine A (`--inbound`) only after the person on B approves, and Machine A allows dialing Machine B (`--outbound`) only after the person on A also confirms that the codes match.
-3. **Strict command filter:** On the receiving side, `herdvia` executes **only** the exact `herdr-core connect` command line sent by `hc` (verified against **`hc 0.1.22`**). Any other command string is rejected and logged.
+3. **Strict command filter:** On the receiving side, `herdvia` executes **only** the exact `herdr-core connect` command line sent by `hc` (verified against **`hc 0.1.23`**). Any other command string is rejected and logged.
 
 ---
 
@@ -80,9 +80,11 @@ Before pairing two computers, check what each machine needs:
 
 | Component | Machine A (Controller — runs Herdr) | Machine B (Remote PC — target) | Notes |
 |---|---|---|---|
-| **`herdr-core`** | Required | Required | Use the **same version** on both machines (verified with **`0.1.22`**). |
+| **`herdr-core`** | Required | Required | Use the **same version** on both machines (verified with **`0.1.23`**). |
 | **Herdr app / `hc` CLI** | Required | Not needed | Machine B only needs `herdr-core`. |
 | **`herdvia` + running agent** | Required | Required | Installed via one-line script, release zip, or Cargo. |
+
+**Windows with WSL.** If you selected a WSL distribution under Settings → Machines in Herdr, run `hc machine ls` in that distribution. Use the Linux build of `herdvia` and run `herdvia agent` and `herdvia register` there. The Windows agent and machine list are separate.
 
 ### Install `herdr-core` on both machines
 
@@ -104,22 +106,22 @@ Before pairing two computers, check what each machine needs:
 - **macOS / Linux:** Installs `~/.local/bin/herdr-core` (and an `hc` link beside it if missing). It does not modify `PATH`, and prints a note if `~/.local/bin` is not on your `PATH`.
 - **Windows:** Installs `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe` (and `hc.exe` if missing) and adds that folder to your user `PATH`.
 
-To pin **`0.1.22`** (the exact version `herdvia` was verified against) instead of the latest release:
+To pin **`0.1.23`** (the exact version `herdvia` was verified against) instead of the latest release:
 
 ```sh
 # macOS / Linux
-curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.22 sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.23 sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-$env:HC_VERSION = "0.1.22"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+$env:HC_VERSION = "0.1.23"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
 ```
 
 *(On macOS, Herdr's script refuses to overwrite a newer `herdr-core` with an older one; it instructs you to use `hc update --from` with `--force` to downgrade.)*
 
 **Two `herdr-core` details to keep in mind:**
-1. **Exact command matching (`hc 0.1.22`):** Because `herdvia` rejects every remote command except `hc`'s exact `herdr-core connect` line, `hc machine add --install` and `hc machine update` cannot install or update `herdr-core` through `herdvia`. If a future `hc` changes its connect line, `herdvia` will reject it until updated.
+1. **Exact command matching (`hc 0.1.23`):** Because `herdvia` rejects every remote command except `hc`'s exact `herdr-core connect` line, `hc machine add --install` and `hc machine update` cannot install or update `herdr-core` through `herdvia`. If a future `hc` changes its connect line, `herdvia` will reject it until updated.
 2. **Expected `herdr-core` binary path on Machine B:**
    - **macOS / Unix:** `~/.local/bin/herdr-core` or on the agent's `PATH`. On macOS, the auto-started LaunchAgent searches only `~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin` — if you installed `herdr-core` elsewhere (such as Homebrew), symlink it to `~/.local/bin/herdr-core`.
    - **Windows:** `%USERPROFILE%\AppData\Local\Programs\herdr-core\herdr-core.exe`.
@@ -534,7 +536,7 @@ This builds `main` and installs into `~/.cargo/bin` (`%USERPROFILE%\.cargo\bin` 
 | `herdvia agent install` | Register automatic startup at login and start the agent immediately (macOS, Windows). |
 | `herdvia agent uninstall` | Stop the background agent and remove automatic startup registration. Preserves the data folder and logs. |
 | `herdvia agent reload` | Have the running agent re-read `peers` and retry waiting outbound connections immediately, printing `reloaded: peers re-read; waiting connections retry now`. Fails with exit code `255` if no agent is running (`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`). It also exits `255` if the agent returns an error or, on macOS/Unix, keeps refusing the request for a second. |
-| `herdvia via <peer> <line>` | Internal transport subcommand invoked by `hc`; not meant to be run manually. Requires a running local agent. |
+| `herdvia via <peer> [--dir <path>] <line>` | Internal transport subcommand invoked by `hc`; not meant to be run manually. Requires a running local agent. |
 
 On any error, `herdvia` writes a single line prefixed with `herdvia:` to `stderr` and exits with code **`255`**. `--help` and `-h` cannot be used as peer names (`herdvia: --help and -h cannot be peer names`), and if the agent does not answer within 5 seconds, `status`, `pending`, `accept`, and `agent reload` stop with `herdvia: the agent did not answer the <request> request within 5 seconds` (`<request>` is `status-detail` for `status`).
 
@@ -589,13 +591,13 @@ Run it on **both** machines: a problem on B (such as a missing `herdr-core` or a
 
 ```text
 $ herdvia doctor
-ok   executable: herdvia 0.1.6 at /Users/you/.local/bin/herdvia
+ok   executable: herdvia 0.1.7 at /Users/you/.local/bin/herdvia
 ok   data directory: /Users/you/Library/Application Support/herdvia
 ok   secret.key: present, fingerprint 28af-63b6-258e-859d
 ok   peers: 2 registered (in 0, out 1, both 1)
-ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.22)
+ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.23)
 ok   automatic start: registered for this executable
-ok   agent: running herdvia 0.1.6 from /Users/you/.local/bin/herdvia
+ok   agent: running herdvia 0.1.7 from /Users/you/.local/bin/herdvia
 ok   relay: connected to https://aps1-1.relay.n0.iroh.link./
 ok   peer B (out): connected directly, 4.12ms
 warn peer office (both): could not reach it (timed out); its agent may be off or offline. Retrying in 12s.
@@ -613,7 +615,7 @@ ok   pending: no rejected connection attempts
    - **Windows:** Fails if the folder is another kind of reparse point, is owned by someone other than this user, Administrators, or SYSTEM, or grants access to other accounts while this user cannot change its permissions (suggesting an `icacls … /grant` command for an administrator terminal). If the folder grants access to accounts other than those three, but this user can change its permissions, the check reports a `warn` because herdvia restricts it the next time it runs.
 3. **`secret.key`:** whether it exists and passes the agent's checks — on macOS/Unix: owned by this user, mode `0600` or narrower, and (on macOS) no ACL entry that allows access; on Windows: a regular file (not a link) owned by this user, Administrators, or SYSTEM that grants no access to other accounts. On Windows, if the file grants access to other accounts, the check reports a `warn` when this user can change its permissions (because herdvia restricts it the next time it runs), or a `fail` with an `icacls … /grant` command otherwise. If `secret.key` is not exactly 32 bytes, or reading it fails for a reason other than a permission refusal, `doctor` prints `fail secret.key: <error>; fix its permissions or ownership if that is the cause; otherwise remove it, run herdvia id to create a new identity, and pair again with every peer (restoring a copied or backed-up key is not recommended)`; before you pair again, run `herdvia revoke <name>` for this PC on every peer (see [Security model](#security-model)). Only the fingerprint is printed.
 4. **`peers`:** whether the file can be read (with the same checks as `secret.key`) and parsed, and how many peers it lists per direction. On Windows, a file that herdvia will restrict the next time it runs produces a `warn` line without the counts; its contents are still checked, and a format error produces the usual `fail` line because restricting the file does not fix malformed contents.
-5. **`herdr-core`:** whether it is where the agent looks for it (on macOS, the auto-started agent's `PATH`), and whether `herdr-core --version` reports the verified `0.1.22`. Empty and relative `PATH` entries (such as `.`) are ignored, so a `herdr-core` reachable only through them is reported as missing.
+5. **`herdr-core`:** whether it is where the agent looks for it (on macOS, the auto-started agent's `PATH`), and whether `herdr-core --version` reports the verified `0.1.23`. Empty and relative `PATH` entries (such as `.`) are ignored, so a `herdr-core` reachable only through them is reported as missing.
 6. **Automatic startup:** whether it is registered (LaunchAgent plist on macOS, `Run` value on Windows) and points to this executable. On Windows, also warns when run as administrator.
 7. **Agent:** whether the agent for this data folder responds, its version and executable, and whether it is connected to its home relay.
 8. **Peers:** one line per registered peer with its connection state and path from `herdvia status`, or `warn peer <name> (<in|out|both>): ...` with the disconnect reason and retry countdown when not connected (or a single `warn` line if no peers are registered).
@@ -806,7 +808,7 @@ After upgrading, `herdvia doctor` warns if the running agent is still the old ex
 | **Data folder (macOS)** | `~/Library/Application Support/herdvia` |
 | **Data folder (Windows)** | `%APPDATA%\herdvia` |
 | **Data folder (Linux)** | `$XDG_DATA_HOME/herdvia` (defaults to `~/.local/share/herdvia`) |
-| **Override env var** | `HERDVIA_DIR=<path>` overrides the data folder (must be an absolute path whose parent folders other accounts cannot change — see [Security model](#security-model); every command, including `hc`'s `via` process, must see the same value; incompatible with `agent install`). |
+| **Override env var** | Use the same absolute `HERDVIA_DIR` for your foreground agent and CLI. Other accounts must not be able to modify its parent folders (see [Security model](#security-model)). Automatic startup uses the default folder. |
 | **`secret.key`** | Machine's 32-byte Ed25519 secret key (inside data folder). |
 | **`peers`** | Allowed peer list (`<name> <EndpointId> <in\|out\|both>` per line). Managed via `listen` / `connect` or `allow` / `accept` / `revoke`. |
 | **`agent.sock`** | Local Unix domain socket on macOS/Unix (Windows uses a per-SID named pipe instead). |
@@ -814,6 +816,8 @@ After upgrading, `herdvia doctor` warns if the running agent is still the old ex
 | **Log (macOS auto-start)** | `~/Library/Logs/herdvia.log` |
 | **Log (Windows auto-start)** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **Log (`herdvia agent` foreground)** | `stderr` |
+
+`hc 0.1.23` can start the core without inheriting `HERDVIA_DIR`. Since v0.1.7, `herdvia connect` and `herdvia register` save the path in the local `--via` command. If you use a custom folder, run `herdvia register <name>` to check an older entry. If the path is missing or different, verify the target with `hc machine ls --json`, remove only that entry with `hc machine rm <name>`, then run `herdvia register <name>` again with the intended folder. Your pairing stays intact. Default-folder users need no changes.
 
 <details>
 <summary>Agent log behavior</summary>

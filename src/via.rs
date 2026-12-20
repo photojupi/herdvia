@@ -8,8 +8,11 @@ use tokio::{
     task::JoinSet,
 };
 
-pub async fn run(peer: &str, line: &str) -> io::Result<i32> {
-    let stream = ipc::connect(&ipc::data_dir()?).await?;
+pub async fn run(peer: &str, dir: Option<String>, line: &str) -> io::Result<i32> {
+    let stream = match dir {
+        Some(dir) => ipc::connect_override(&ipc::override_dir(dir.into())?).await?,
+        None => ipc::connect(&ipc::data_dir()?).await?,
+    };
     relay(
         stream,
         peer,

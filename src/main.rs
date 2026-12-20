@@ -17,6 +17,7 @@ enum Command {
     AgentReload,
     Via {
         peer: String,
+        dir: Option<String>,
         line: String,
     },
     Id,
@@ -139,14 +140,20 @@ fn parse(args: Vec<String>) -> io::Result<Command> {
         }
         [cmd, peer, line] if cmd == "via" => Ok(Command::Via {
             peer: peer.clone(),
+            dir: None,
+            line: line.clone(),
+        }),
+        [cmd, peer, flag, dir, line] if cmd == "via" && flag == "--dir" => Ok(Command::Via {
+            peer: peer.clone(),
+            dir: Some(dir.clone()),
             line: line.clone(),
         }),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             if cfg!(windows) {
-                "usage: herdvia agent [install|uninstall|reload|--log] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help"
+                "usage: herdvia agent [install|uninstall|reload|--log] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> [--dir <path>] <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help"
             } else {
-                "usage: herdvia agent [install|uninstall|reload] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help"
+                "usage: herdvia agent [install|uninstall|reload] | listen [<name>] | connect <name> [<invite>] | register <name> | via <peer> [--dir <path>] <line> | id | allow <name> <EndpointId> (--inbound|--outbound|--both) | revoke <name> | peers | status | pending | accept <name> <fingerprint> (--inbound|--both) | doctor | --version | --help"
             },
         )),
     }
@@ -178,7 +185,7 @@ async fn main() {
         Ok(Command::AgentUninstall) => herdvia::launchd::uninstall().map(|()| 0),
         #[cfg(windows)]
         Ok(Command::AgentUninstall) => herdvia::launchd::uninstall().await.map(|()| 0),
-        Ok(Command::Via { peer, line }) => herdvia::via::run(&peer, &line).await,
+        Ok(Command::Via { peer, dir, line }) => herdvia::via::run(&peer, dir, &line).await,
         Ok(Command::Listen(name)) => herdvia::pair::cli::run_listen(name).await,
         Ok(Command::Connect { name, invite }) => {
             herdvia::pair::cli::run_connect(name, invite).await
@@ -474,7 +481,11 @@ mod tests {
             Command::AgentReload
         ));
         match parse(vec!["via".into(), "peer".into(), "one entire line".into()]).unwrap() {
-            Command::Via { peer, line } => {
+            Command::Via {
+                peer,
+                dir: None,
+                line,
+            } => {
                 assert_eq!(peer, "peer");
                 assert_eq!(line, "one entire line");
             }
@@ -823,7 +834,7 @@ mod tests {
         }
         let via = help_text(&["via", "--help"]);
         assert!(
-            via.starts_with("usage: herdvia via <peer> <line>\n"),
+            via.starts_with("usage: herdvia via <peer> [--dir <path>] <line>\n"),
             "{via}"
         );
         assert!(via.contains("Internal"), "{via}");

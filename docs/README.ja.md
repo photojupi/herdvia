@@ -72,7 +72,7 @@ Herdr にリモート PC を追加する `hc machine add --via <コマンド>` �
 
 1. **常駐エージェント (`herdvia agent`):** 各マシンのユーザーセッションで動作し、マシン固有の鍵（`EndpointId`）を使って許可済みピアとの暗号化 QUIC 接続を維持します。
 2. **双方向の明示的な許可 (`listen` / `connect`、または `allow` / `accept`):** 未知の端末が自動的に信頼されることはありません。対話型ペアリング（`herdvia listen` + `herdvia connect`）では両方の画面に同じ 6 桁の確認コードを表示します。着信側（マシン B）は B のユーザーが承認した場合のみ `--inbound` を保存し、発信側（マシン A）は A のユーザーもコードの一致を確認した場合のみ `--outbound` を保存します。
-3. **厳格なコマンド検証:** 着信側（マシン B）では、`hc` が送信する `herdr-core connect` コマンドラインと完全一致する場合のみ実行します（**`hc 0.1.22`** で検証済み）。それ以外のコマンド文字列はすべて拒否し、ログに記録します。
+3. **厳格なコマンド検証:** 着信側（マシン B）では、`hc` が送信する `herdr-core connect` コマンドラインと完全一致する場合のみ実行します（**`hc 0.1.23`** で検証済み）。それ以外のコマンド文字列はすべて拒否し、ログに記録します。
 
 ---
 
@@ -83,9 +83,11 @@ Herdr にリモート PC を追加する `hc machine add --via <コマンド>` �
 
 | 要素 | マシン A（操作側 — Herdr を使用） | マシン B（接続先のリモート PC） | 備考 |
 |---|---|---|---|
-| **`herdr-core`** | 必須 | 必須 | 両方のマシンで**同じバージョン**を使用してください（**`0.1.22`** で検証済み） |
+| **`herdr-core`** | 必須 | 必須 | 両方のマシンで**同じバージョン**を使用してください（**`0.1.23`** で検証済み） |
 | **Herdr アプリ / `hc` CLI** | 必須 | 不要 | マシン B には `herdr-core` だけあれば動作します |
 | **`herdvia` + エージェント起動** | 必須 | 必須 | 1 行スクリプト、リリース ZIP、または Cargo で導入 |
+
+**Windows で WSL を使う場合** Herdr の設定 → Machines で WSL ディストリビューションを選んだら、その中で `hc machine ls` を確認してください。Linux 版の `herdvia` を導入し、その中で `herdvia agent` と `herdvia register` を実行します。Windows 側のエージェントとマシン一覧は別です。
 
 ### 両方のマシンに `herdr-core` をインストールする
 
@@ -107,22 +109,22 @@ Herdr にリモート PC を追加する `hc machine add --via <コマンド>` �
 - **macOS / Linux:** `~/.local/bin/herdr-core`（および未作成なら同じ場所に `hc` リンク）を配置します。`PATH` は変更せず、`~/.local/bin` が `PATH` になければ案内を表示します。
 - **Windows:** `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe`（および未作成なら `hc.exe`）をインストールし、ユーザー `PATH` に自動で追加します。
 
-`herdvia` で動作確認済みのバージョン **`0.1.22`** を指定して入れる場合：
+`herdvia` で動作確認済みのバージョン **`0.1.23`** を指定して入れる場合：
 
 ```sh
 # macOS / Linux
-curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.22 sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.23 sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-$env:HC_VERSION = "0.1.22"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+$env:HC_VERSION = "0.1.23"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
 ```
 
 *（macOS では、すでにより新しい `herdr-core` が入っているとダウングレードせず停止し、`hc update --from ... --force` を使うよう案内されます。）*
 
 **`herdr-core` に関する重要な注意点 2 つ:**
-1. **リモートインストール・更新コマンドの制限（`hc 0.1.22` 基準）:** `herdvia` は `hc` が送る `herdr-core connect` 行と完全一致するコマンド以外はすべて拒否するため、`hc machine add --install` や `hc machine update` でリモート側の `herdr-core` を導入・更新することはできません。また将来 `hc` 側の接続コマンドが変わった場合、`herdvia` が対応するまで拒否されます。
+1. **リモートインストール・更新コマンドの制限（`hc 0.1.23` 基準）:** `herdvia` は `hc` が送る `herdr-core connect` 行と完全一致するコマンド以外はすべて拒否するため、`hc machine add --install` や `hc machine update` でリモート側の `herdr-core` を導入・更新することはできません。また将来 `hc` 側の接続コマンドが変わった場合、`herdvia` が対応するまで拒否されます。
 2. **マシン B で `herdr-core` を探すパス:**
    - **macOS / Unix:** `~/.local/bin/herdr-core` またはエージェントの `PATH` 上。特に macOS で `herdvia agent install` により自動起動されたエージェントの `PATH` は `~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin` のみのため、Homebrew 等の別パスに入れた場合は `~/.local/bin/herdr-core` にシンボリックリンクを作成してください。
    - **Windows:** `%USERPROFILE%\AppData\Local\Programs\herdr-core\herdr-core.exe`。
@@ -546,7 +548,7 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 | `herdvia agent install` | ログイン時の自動起動を登録し、今すぐエージェントを起動します（macOS、Windows）。 |
 | `herdvia agent uninstall` | 自動起動エージェントを停止し、登録を解除します。データフォルダとログは残ります。 |
 | `herdvia agent reload` | 稼働中のエージェントに `peers` を再読み込みさせ、待機中のアウトバウンド接続を今すぐ再試行させて `reloaded: peers re-read; waiting connections retry now` を出力します。エージェントが起動していない場合は終了コード `255` で失敗します（`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`）。エージェントがエラーを返した場合や、macOS/Unix で 1 秒間要求を拒否し続けた場合も終了コード `255` で終了します。 |
-| `herdvia via <ピア> <行>` | `hc` から内部的に呼び出されるサブコマンドです（手動実行用ではありません）。ローカルエージェントの起動が必要です。 |
+| `herdvia via <ピア> [--dir <パス>] <行>` | `hc` から内部的に呼び出されるサブコマンドです（手動実行用ではありません）。ローカルエージェントの起動が必要です。 |
 
 エラー時、`herdvia` は標準エラー出力（`stderr`）に `herdvia:` で始まる 1 行を出力し、終了コード **`255`** で終了します。`--help` と `-h` はピア名には使えず（`herdvia: --help and -h cannot be peer names`）、エージェントが 5 秒以内に応答しない場合、`status`、`pending`、`accept`、`agent reload` は `herdvia: the agent did not answer the <request> request within 5 seconds` を出力して停止します（`status` の `<request>` は `status-detail`）。
 
@@ -605,13 +607,13 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 
 ```text
 $ herdvia doctor
-ok   executable: herdvia 0.1.6 at /Users/you/.local/bin/herdvia
+ok   executable: herdvia 0.1.7 at /Users/you/.local/bin/herdvia
 ok   data directory: /Users/you/Library/Application Support/herdvia
 ok   secret.key: present, fingerprint 28af-63b6-258e-859d
 ok   peers: 2 registered (in 0, out 1, both 1)
-ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.22)
+ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.23)
 ok   automatic start: registered for this executable
-ok   agent: running herdvia 0.1.6 from /Users/you/.local/bin/herdvia
+ok   agent: running herdvia 0.1.7 from /Users/you/.local/bin/herdvia
 ok   relay: connected to https://aps1-1.relay.n0.iroh.link./
 ok   peer B (out): connected directly, 4.12ms
 warn peer office (both): could not reach it (timed out); its agent may be off or offline. Retrying in 12s.
@@ -629,7 +631,7 @@ ok   pending: no rejected connection attempts
    - **Windows:** 他の種類の再解析ポイント（reparse point）である場合、所有者が現在のユーザー・Administrators・SYSTEM 以外の場合、または他のアカウントにアクセス権が付与されており現在のユーザーがその権限を変更できない場合に `fail` となります（最後の場合は管理者ターミナルで実行する `icacls … /grant` コマンドを案内）。これら 3 アカウント以外にアクセス権が付与されていても、現在のユーザーが権限を変更できるフォルダは、herdvia が次回実行時に権限を制限するため `warn` となります。
 3. **`secret.key`:** 存在するか、およびエージェントと同じ検査に通るか（macOS/Unix：現在のユーザーの所有で権限が `0600` 以下であり、macOS ではアクセスを許可する ACL エントリがないこと。Windows：リンクではない通常のファイルで、所有者が現在のユーザー・Administrators・SYSTEM のいずれかであり、他のアカウントにアクセス権が付与されていないこと）。Windows で他のアカウントにアクセス権が付与されているファイルは、現在のユーザーが権限を変更できる場合は herdvia が次回実行時に制限するため `warn`、変更できない場合は `icacls … /grant` コマンドを案内する `fail` となります。`secret.key` がちょうど 32 バイトでない場合や、権限による拒否以外の理由で読み取りに失敗した場合は `fail secret.key: <error>; fix its permissions or ownership if that is the cause; otherwise remove it, run herdvia id to create a new identity, and pair again with every peer (restoring a copied or backed-up key is not recommended)` を出力します。再ペアリングの前に、すべてのピアでこの PC について `herdvia revoke <名前>` を実行してください（[セキュリティモデル](#security-model)を参照）。出力にはフィンガープリントのみが表示されます。
 4. **`peers`:** 読み取り可能か（`secret.key` と同じ検査）・解析可能か、および方向ごとの登録ピア数。Windows で herdvia が次回実行時に権限を制限する予定のファイルはピア数のない `warn` 行になりますが、ファイルの内容自体は検査され、形式エラーがあれば（権限を制限しても不正な内容は直らないため）通常の `fail` 行になります。
-5. **`herdr-core`:** エージェントが探す場所（macOS では自動起動エージェントの `PATH`）にあるか、また `herdr-core --version` が検証済みの `0.1.22` を返すか。空または相対パスの `PATH` エントリ（`.` など）は無視されるため、それらを通じてのみ到達できる `herdr-core` は見つからないものとして報告されます。
+5. **`herdr-core`:** エージェントが探す場所（macOS では自動起動エージェントの `PATH`）にあるか、また `herdr-core --version` が検証済みの `0.1.23` を返すか。空または相対パスの `PATH` エントリ（`.` など）は無視されるため、それらを通じてのみ到達できる `herdr-core` は見つからないものとして報告されます。
 6. **自動起動:** 登録されているか（macOS の LaunchAgent plist、Windows の `Run` レジストリ値）、かつこの実行ファイルを指しているか。Windows で管理者として実行されている場合も警告します。
 7. **エージェント:** このデータフォルダのエージェントが応答するか、そのバージョンと実行ファイル、およびホームリレーに接続されているか。
 8. **ピア:** `herdvia status` に基づき、登録されたピアごとに接続状態と経路を 1 行ずつ表示し、未接続のピアは切断理由と再試行までの秒数を含む `warn peer <name> (<in|out|both>): ...` を表示（ピアが未登録の場合は `warn` を 1 行表示）。
@@ -829,7 +831,7 @@ Run herdvia agent reload to retry now.
 | **データフォルダ（macOS）** | `~/Library/Application Support/herdvia` |
 | **データフォルダ（Windows）** | `%APPDATA%\herdvia` |
 | **データフォルダ（Linux）** | `$XDG_DATA_HOME/herdvia`（既定値 `~/.local/share/herdvia`） |
-| **保存先の上書き環境変数** | `HERDVIA_DIR=<パス>` でデータフォルダを変更可能（他のアカウントが親フォルダを変更できない絶対パスであること。[セキュリティモデル](#security-model)を参照。`hc` が起動する `via` を含む全コマンドに同じ値を渡す必要あり。`agent install` とは併用不可） |
+| **保存先の上書き環境変数** | フォアグラウンドのエージェントと CLI で `HERDVIA_DIR` に同じ絶対パスを指定します。親フォルダは他のアカウントが変更できないものにしてください（[セキュリティモデル](#security-model)参照）。自動起動は既定のフォルダを使います。 |
 | **`secret.key`** | このマシンの 32 バイト Ed25519 秘密鍵（データフォルダ内） |
 | **`peers`** | ピア許可リスト（1 行に `<名前> <EndpointId> <in\|out\|both>`、`listen`・`connect` または `allow`・`accept`・`revoke` で管理） |
 | **`agent.sock`** | macOS/Unix のローカル Unix ドメインソケット（Windows は代わりにユーザー SID 別の名前付きパイプを使用） |
@@ -837,6 +839,8 @@ Run herdvia agent reload to retry now.
 | **ログ（macOS 自動起動時）** | `~/Library/Logs/herdvia.log` |
 | **ログ（Windows 自動起動時）** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **ログ（`herdvia agent` 手動起動時）** | 標準エラー出力（`stderr`） |
+
+`hc 0.1.23` でコアが自動起動すると `HERDVIA_DIR` が引き継がれないことがあります。v0.1.7 から `herdvia connect` と `herdvia register` はローカルの `--via` コマンドにパスを保存します。保存先を変更している場合は `herdvia register <名前>` で登録を確認してください。パスが未指定か異なる場合は `hc machine ls --json` で対象を確認し、`hc machine rm <名前>` でその項目だけを削除してから、使うフォルダを指定した状態で `herdvia register <名前>` を再実行します。ペアリングは維持されます。既定のフォルダを使う場合は操作不要です。
 
 <details>
 <summary>エージェントログの仕様</summary>

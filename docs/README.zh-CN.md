@@ -72,7 +72,7 @@
 
 1. **常驻后台代理 (`herdvia agent`)：** 在每台电脑的当前用户会话中运行，持有设备密钥身份（`EndpointId`），并与已授权对端保持加密 QUIC 连接。
 2. **双向显式授权 (`listen` / `connect`，或 `allow` / `accept`)：** 从不自动信任陌生设备。交互式配对（`herdvia listen` + `herdvia connect`）在两端屏幕显示相同的 6 位验证码。被控端 B 仅在 B 的用户确认后才写入 `--inbound`，主控端 A 仅在 A 的用户也核对验证码一致后才写入 `--outbound`。
-3. **命令逐字白名单校验：** 接收端（电脑 B）仅执行与 `hc` 发送的 `herdr-core connect` 命令逐字完全一致的指令（已基于 **`hc 0.1.22`** 实测验证），其余任何命令均会被拒绝并写入日志。
+3. **命令逐字白名单校验：** 接收端（电脑 B）仅执行与 `hc` 发送的 `herdr-core connect` 命令逐字完全一致的指令（已基于 **`hc 0.1.23`** 实测验证），其余任何命令均会被拒绝并写入日志。
 
 ---
 
@@ -83,9 +83,11 @@
 
 | 组件 | 电脑 A（主控端 — 运行 Herdr） | 电脑 B（远程目标电脑） | 说明 |
 |---|---|---|---|
-| **`herdr-core`** | 必需 | 必需 | 两台电脑请保持**相同版本**（已验证版本为 **`0.1.22`**） |
+| **`herdr-core`** | 必需 | 必需 | 两台电脑请保持**相同版本**（已验证版本为 **`0.1.23`**） |
 | **Herdr 应用 / `hc` CLI** | 必需 | 不需要 | 电脑 B 只需安装 `herdr-core` |
 | **`herdvia` + 运行中的代理** | 必需 | 必需 | 可通过一键脚本、发布包或 Cargo 安装 |
+
+**在 Windows 上使用 WSL 时**，如果已在 Herdr 的设置 → Machines 中选择 WSL 发行版，请在该发行版内运行 `hc machine ls`，安装 Linux 版 `herdvia` 并运行 `herdvia agent` 和 `herdvia register`。Windows 的代理和机器列表是独立的。
 
 ### 在两台电脑上安装 `herdr-core`
 
@@ -107,22 +109,22 @@
 - **macOS / Linux：** 安装至 `~/.local/bin/herdr-core`（若尚无 `hc` 则一并创建链接）。该脚本不会自动修改 `PATH`；若 `~/.local/bin` 不在 `PATH` 中会打印提示。
 - **Windows：** 安装至 `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe`（若尚无 `hc.exe` 则一并安装），并自动将该目录加入当前用户的 `PATH`。
 
-如需安装经 `herdvia` 实测验证的 **`0.1.22`** 版本：
+如需安装经 `herdvia` 实测验证的 **`0.1.23`** 版本：
 
 ```sh
 # macOS / Linux
-curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.22 sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION=0.1.23 sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-$env:HC_VERSION = "0.1.22"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+$env:HC_VERSION = "0.1.23"; powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
 ```
 
 *（在 macOS 上，若已安装更新版本的 `herdr-core`，脚本会拒绝降级并提示使用 `hc update --from ... --force`。）*
 
 **关于 `herdr-core` 的两条重要说明：**
-1. **不支持通过通道远程安装/更新（基于 `hc 0.1.22`）：** 由于 `herdvia` 只放行与 `hc` 的 `herdr-core connect` 完全一致的命令行，`hc machine add --install` 和 `hc machine update` 无法通过 `herdvia` 安装或更新远端的 `herdr-core`；若未来 `hc` 更改了连接命令格式，在 `herdvia` 跟进更新前也会被拒绝。
+1. **不支持通过通道远程安装/更新（基于 `hc 0.1.23`）：** 由于 `herdvia` 只放行与 `hc` 的 `herdr-core connect` 完全一致的命令行，`hc machine add --install` 和 `hc machine update` 无法通过 `herdvia` 安装或更新远端的 `herdr-core`；若未来 `hc` 更改了连接命令格式，在 `herdvia` 跟进更新前也会被拒绝。
 2. **远程电脑 B 上查找 `herdr-core` 的路径：**
    - **macOS / Unix：** `~/.local/bin/herdr-core` 或代理所在环境的 `PATH`。在 macOS 上，通过 `herdvia agent install` 自动启动的代理，其 `PATH` 仅包含 `~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`——若通过 Homebrew 等方式安装在其他位置，请创建软链接至 `~/.local/bin/herdr-core`。
    - **Windows：** `%USERPROFILE%\AppData\Local\Programs\herdr-core\herdr-core.exe`。
@@ -546,7 +548,7 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 | `herdvia agent install` | 注册登录自动启动并立即启动代理（支持 macOS、Windows）。 |
 | `herdvia agent uninstall` | 停止后台自启代理并移除自启注册（保留数据目录与日志文件）。 |
 | `herdvia agent reload` | 让运行中的代理重新读取 `peers` 并立即重试等待中的出站连接，输出 `reloaded: peers re-read; waiting connections retry now`。若代理未运行则以退出码 `255` 失败（`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`）。若代理返回错误，或在 macOS/Unix 上持续 1 秒拒绝该请求，同样以退出码 `255` 结束。 |
-| `herdvia via <对端> <命令>` | 供 `hc` 内部调用的传输子命令，无需手动执行。需要本地代理正在运行。 |
+| `herdvia via <对端> [--dir <路径>] <命令>` | 供 `hc` 内部调用的传输子命令，无需手动执行。需要本地代理正在运行。 |
 
 发生任何错误时，`herdvia` 会在标准错误（`stderr`）输出一行以 `herdvia:` 开头的错误信息，并以退出码 **`255`** 结束。`--help` 和 `-h` 不能用作对端名称（`herdvia: --help and -h cannot be peer names`），若代理未在 5 秒内响应，`status`、`pending`、`accept` 和 `agent reload` 会以 `herdvia: the agent did not answer the <request> request within 5 seconds` 结束（`status` 的 `<request>` 为 `status-detail`）。
 
@@ -605,13 +607,13 @@ Linux 不支持自动启动（`agent install` / `agent uninstall`）。请直接
 
 ```text
 $ herdvia doctor
-ok   executable: herdvia 0.1.6 at /Users/you/.local/bin/herdvia
+ok   executable: herdvia 0.1.7 at /Users/you/.local/bin/herdvia
 ok   data directory: /Users/you/Library/Application Support/herdvia
 ok   secret.key: present, fingerprint 28af-63b6-258e-859d
 ok   peers: 2 registered (in 0, out 1, both 1)
-ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.22)
+ok   herdr-core: /Users/you/.local/bin/herdr-core (hc 0.1.23)
 ok   automatic start: registered for this executable
-ok   agent: running herdvia 0.1.6 from /Users/you/.local/bin/herdvia
+ok   agent: running herdvia 0.1.7 from /Users/you/.local/bin/herdvia
 ok   relay: connected to https://aps1-1.relay.n0.iroh.link./
 ok   peer B (out): connected directly, 4.12ms
 warn peer office (both): could not reach it (timed out); its agent may be off or offline. Retrying in 12s.
@@ -629,7 +631,7 @@ ok   pending: no rejected connection attempts
    - **Windows：** 若目录是其他类型的重解析点（reparse point），或所有者不是当前用户、Administrators 或 SYSTEM，又或向其他账户开放了访问权限而当前用户无法修改其权限，均判为 `fail`（最后一种情况会给出需在管理员终端运行的 `icacls … /grant` 命令）。若目录向这三者以外的账户开放了访问权限但当前用户可以修改其权限，则判为 `warn`，因为 herdvia 会在下次运行时限制其权限。
 3. **`secret.key`：** 是否存在，以及能否通过与代理相同的检查（macOS/Unix：归当前用户所有、权限不宽于 `0600`，且在 macOS 上没有允许访问的 ACL 条目；Windows：非链接的普通文件，所有者为当前用户、Administrators 或 SYSTEM，且未向其他账户授予访问权限）。在 Windows 上，若文件向其他账户授予了访问权限，当前用户可以修改其权限时判为 `warn`（因为 herdvia 会在下次运行时限制其权限），否则判为 `fail` 并给出 `icacls … /grant` 命令。若 `secret.key` 不是恰好 32 字节，或因权限拒绝以外的原因读取失败，`doctor` 会输出 `fail secret.key: <error>; fix its permissions or ownership if that is the cause; otherwise remove it, run herdvia id to create a new identity, and pair again with every peer (restoring a copied or backed-up key is not recommended)`；重新配对前，请在所有对端上针对本机运行 `herdvia revoke <名称>`（参见[安全模型](#security-model)）。输出中仅显示短指纹。
 4. **`peers`：** 是否可读（执行与 `secret.key` 相同的检查）且可解析，以及各方向已注册的对端数量。在 Windows 上，herdvia 将在下次运行时限制权限的文件会输出不带计数信息的 `warn` 行；文件内容仍会照常校验，若存在格式错误则输出常规的 `fail` 行（因为限制文件权限并不能修复损坏的内容）。
-5. **`herdr-core`：** 是否位于代理实际查找的位置（macOS 上为自启代理的 `PATH`），以及 `herdr-core --version` 是否返回已验证的 `0.1.22`。空的和相对路径的 `PATH` 条目（如 `.`）会被忽略，因此仅能通过这类条目找到的 `herdr-core` 会被报告为缺失。
+5. **`herdr-core`：** 是否位于代理实际查找的位置（macOS 上为自启代理的 `PATH`），以及 `herdr-core --version` 是否返回已验证的 `0.1.23`。空的和相对路径的 `PATH` 条目（如 `.`）会被忽略，因此仅能通过这类条目找到的 `herdr-core` 会被报告为缺失。
 6. **自动启动：** 是否已注册（macOS 的 LaunchAgent plist、Windows 的注册表 `Run` 值）且指向当前可执行文件。在 Windows 上若以管理员身份运行也会发出警告。
 7. **代理：** 当前数据目录对应的代理是否响应、其版本与可执行文件路径，以及是否已连接归属中继（home relay）。
 8. **对端连接：** 基于 `herdvia status`，为每个已注册对端输出一行连接状态与路径，未连接时则输出带有断开原因与重试倒计时的 `warn peer <name> (<in|out|both>): ...`（若尚未注册任何对端，则输出一行 `warn`）。
@@ -829,7 +831,7 @@ Run herdvia agent reload to retry now.
 | **数据目录（macOS）** | `~/Library/Application Support/herdvia` |
 | **数据目录（Windows）** | `%APPDATA%\herdvia` |
 | **数据目录（Linux）** | `$XDG_DATA_HOME/herdvia`（默认为 `~/.local/share/herdvia`） |
-| **覆盖数据目录环境变量** | `HERDVIA_DIR=<路径>` 可替换默认数据目录（必须为其他账户无法更改其父目录的绝对路径，参见[安全模型](#security-model)；包含 `hc` 拉起的 `via` 在内的所有命令必须看到相同值；设置后无法使用 `agent install`） |
+| **覆盖数据目录环境变量** | 请为前台代理和 CLI 的 `HERDVIA_DIR` 指定相同的绝对路径。其他账户不能修改其父目录（参见[安全模型](#security-model)）。自动启动使用默认目录。 |
 | **`secret.key`** | 本机 32 字节 Ed25519 私钥（位于数据目录内） |
 | **`peers`** | 对端授权列表（每行 `<名称> <EndpointId> <in\|out\|both>`，通过 `listen`、`connect` 或 `allow`、`accept`、`revoke` 管理） |
 | **`agent.sock`** | macOS/Unix 本地 Unix 域套接字（Windows 改用按用户 SID 区分的命名管道） |
@@ -837,6 +839,8 @@ Run herdvia agent reload to retry now.
 | **日志（macOS 自动启动）** | `~/Library/Logs/herdvia.log` |
 | **日志（Windows 自动启动）** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **日志（`herdvia agent` 前台运行）** | 标准错误输出（`stderr`） |
+
+`hc 0.1.23` 自动启动核心时可能不会继承 `HERDVIA_DIR`。从 v0.1.7 起，`herdvia connect` 和 `herdvia register` 会将路径保存到本地的 `--via` 命令中。如果使用自定义目录，请运行 `herdvia register <名称>` 检查已有的注册项。如果路径缺失或不同，请用 `hc machine ls --json` 核实目标，用 `hc machine rm <名称>` 仅删除该注册项，然后在指定所需目录的环境中重新运行 `herdvia register <名称>`。配对关系会保留。使用默认目录时无需操作。
 
 <details>
 <summary>代理日志行为说明</summary>
