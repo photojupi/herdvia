@@ -12,15 +12,37 @@
 
 **SSH サーバー、ポート開放（ポートフォワーディング）、VPN なしで、別々のルーター配下にある PC を [Herdr](https://herdr.dev) にリモートマシンとして接続します。**
 
-![herdvia アーキテクチャ概要](assets/herdvia-hero.jpg)
-
 > [!NOTE]
 > **非公式・実験的プロジェクト:** `herdvia` は独立した個人開発プロジェクトであり、Herdr / `herdr-core` プロジェクトとは提携しておらず、公式の承認やサポートも受けていません。コマンド、ファイル形式、通信プロトコルは互換性のない形で変更される場合があります。
 
 ---
 
+<a id="why-i-built-herdvia"></a>
+## herdvia を作った理由
+
+私は普段、MacBook や Mac mini、Windows PC など複数のマシンでコーディングエージェントを使っています。ネットワークの異なるマシンのセッションをまとめて管理するには、SSH サーバーを運用したり、ルーターでポート転送を設定したり、VPN を導入したりする必要がありました。
+
+この手間を減らしたくて、`herdvia` を作りました。
+
+今では `herdvia` を使って、**4 台のマシンで同時に動く Codex、Claude Code、Antigravity の計 27 セッション**を、1 つの Herdr ウィンドウで管理できます。
+
+開発にあたって、次の 3 点を大切にしています。
+
+- 異なるネットワーク上のマシン同士を簡単に接続できること
+- ユーザーが明示的に承認した端末同士で暗号化通信を行うこと
+- macOS と Windows が混在する環境でも安定してリモート開発ができること
+
+`herdvia` は私が個人で開発・保守しています。複数のマシンでコーディングエージェントをお使いの方は、ぜひ使い心地やご意見をお聞かせください。
+
+![herdvia で接続した 4 台の PC 上で Claude Code、Codex、Antigravity を同時実行している Herdr の画面](assets/herdr-multi-pc-demo.png)
+
+*画面に表示されているのは `This computer`、`macbook`、`macmini`、`win1` の 4 台です。Windows と macOS を併用しています。*
+
+---
+
 ## 目次
 
+- [herdvia を作った理由](#why-i-built-herdvia)
 - [herdvia とは？](#what-is-herdvia)
 - [仕組み](#how-it-works)
 - [事前準備（必要なもの）](#requirements)
@@ -51,15 +73,13 @@ Herdr にリモート PC を追加する `hc machine add --via <コマンド>` �
 
 **`herdvia` は、その `--via` にそのまま差し替えて使える P2P トランスポートです。** [iroh](https://www.iroh.computer)（自動 NAT 越えと公開リレーサーバーへの自動フォールバックを備えたエンドツーエンド暗号化 P2P QUIC）を利用して、2 台の PC 間で `hc` セッションのバイト列をそのまま安全に中継します。
 
+![herdvia アーキテクチャ概要](assets/herdvia-hero.jpg)
+
 | 接続方式 | ルーターのポート開放 | 追加デーモン / アカウント作成 | ネットワーク公開範囲 | 導入の手間 |
 |---|---|---|---|---|
 | **SSH (`ssh user@host`)** | NAT 越えには必要 | 接続先 PC に SSH サーバーが必要 | SSH ポートを公開 | 中〜高 |
 | **メッシュ VPN** | 不要 | 仮想ネットワークドライバ + アカウント登録 | IP インターフェース全体（ACL で制限しない限り） | 中 |
 | **`herdvia`** | **不要** | **軽量な単一バイナリのみ（アカウント不要）** | **許可した公開鍵に対し `herdr-core connect` のみ実行** | **約 5 分** |
-
-![herdvia で接続した 4 台の PC 上で Claude Code、Codex、Antigravity を同時実行している Herdr の画面](assets/herdr-multi-pc-demo.png)
-
-*`herdvia` で接続した 4 台の PC（`This computer`、`macbook`、`macmini`、`win1` — Windows + macOS）で、計 27 個の Claude Code・Codex・Antigravity セッションを 1 つの Herdr ウィンドウから同時運用している様子。*
 
 ---
 
