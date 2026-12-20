@@ -12,15 +12,37 @@
 
 **SSH 서버, 공유기 포트 포워딩, VPN 없이 서로 다른 공유기 뒤에 있는 원격 PC를 [Herdr](https://herdr.dev)에 연결하세요.**
 
-![herdvia 아키텍처 개요](assets/herdvia-hero.jpg)
-
 > [!NOTE]
 > **비공식 · 실험적 프로젝트 안내:** `herdvia`는 개인 프로젝트이며 Herdr / `herdr-core` 공식 프로젝트와 무관합니다(제휴·보증·기술 지원 없음). 실험 단계이므로 명령어, 파일 형식, 통신 프로토콜이 하위 호환 없이 변경될 수 있습니다.
 
 ---
 
+<a id="why-i-built-herdvia"></a>
+## herdvia를 만든 이유
+
+저는 MacBook, Mac mini, Windows PC 등 여러 컴퓨터에서 코딩 에이전트를 사용합니다. 서로 다른 네트워크에 있는 컴퓨터의 세션을 한곳에서 관리하려면 SSH 서버를 운영하거나 공유기에서 포트 포워딩을 설정하거나 VPN을 써야 했습니다.
+
+이 과정을 간단하게 만들고 싶어서 `herdvia`를 개발했습니다.
+
+지금은 `herdvia` 덕분에 **컴퓨터 4대에서 동시에 실행 중인 Codex, Claude Code, Antigravity 세션 27개**를 하나의 Herdr 창에서 관리할 수 있습니다.
+
+개발하면서 세 가지를 중요하게 생각했습니다.
+
+- 서로 다른 네트워크에 있는 컴퓨터도 쉽게 연결할 수 있어야 합니다.
+- 사용자가 직접 승인한 기기끼리 암호화된 통신을 해야 합니다.
+- macOS와 Windows를 함께 쓰는 환경에서도 안정적으로 원격 개발을 할 수 있어야 합니다.
+
+`herdvia`는 제가 개인적으로 개발하고 관리하는 프로젝트입니다. 여러 컴퓨터에서 코딩 에이전트를 쓰시는 분들의 경험과 의견을 환영합니다.
+
+![herdvia로 연결된 4대 PC에서 Claude Code, Codex, Antigravity를 동시에 실행 중인 Herdr 화면](assets/herdr-multi-pc-demo.png)
+
+*화면에 보이는 네 대는 `This computer`, `macbook`, `macmini`, `win1`입니다. Windows와 macOS를 함께 사용하고 있습니다.*
+
+---
+
 ## 목차
 
+- [herdvia를 만든 이유](#why-i-built-herdvia)
 - [herdvia란 무엇인가요?](#what-is-herdvia)
 - [동작 원리](#how-it-works)
 - [사전 준비 사항](#requirements)
@@ -51,15 +73,13 @@ Herdr에서 원격 PC를 등록할 때 쓰는 `hc machine add --via <명령>`은
 
 **`herdvia`는 바로 그 `--via` 자리에 그대로 꽂아 쓰는 P2P 전송 통로입니다.** [iroh](https://www.iroh.computer)(자동 NAT 통과 및 직접 UDP 경로가 막혔을 때의 공개 중계 서버 폴백을 지원하는 종단 간 암호화 P2P QUIC)를 통해 두 PC 사이에서 `hc` 세션의 바이트만 안전하게 실어 나릅니다.
 
+![herdvia 아키텍처 개요](assets/herdvia-hero.jpg)
+
 | 연결 방식 | 공유기 포트 포워딩 | 추가 서버 / 계정 가입 | 네트워크 노출 범위 | 초기 설정 난이도 |
 |---|---|---|---|---|
 | **SSH (`ssh user@host`)** | 외부망 연결 시 필요 | 원격 PC에 SSH 서버 필요 | SSH 포트 노출 | 중간~높음 |
 | **메시 VPN** | 불필요 | 가상 네트워크 드라이버 + 계정 가입 | IP 인터페이스 전체 (별도 ACL 설정이 없으면) | 중간 |
 | **`herdvia`** | **불필요** | **경량 사용자 공간 실행 파일 하나 (무계정)** | **명시적으로 허용한 키에 한해 `herdr-core connect`만 실행** | **약 5분** |
-
-![herdvia로 연결된 4대 PC에서 Claude Code, Codex, Antigravity를 동시에 실행 중인 Herdr 화면](assets/herdr-multi-pc-demo.png)
-
-*`herdvia`로 연결된 4대의 PC(`This computer`, `macbook`, `macmini`, `win1` — Windows + macOS)에서 총 27개의 Claude Code, Codex, Antigravity 세션을 하나의 Herdr 창으로 동시에 운용하는 모습.*
 
 ---
 
