@@ -12,15 +12,36 @@
 
 **Connect remote PCs behind different routers to [Herdr](https://herdr.dev) — without an SSH server, port forwarding, or a VPN.**
 
-![herdvia architecture overview](docs/assets/herdvia-hero.jpg)
-
 > [!NOTE]
 > **Unofficial & Experimental.** `herdvia` is an independent personal project and is not affiliated with, endorsed by, or supported by the Herdr / `herdr-core` project. Its commands, file formats, and wire protocol may change in incompatible ways.
 
 ---
 
+## Why I built herdvia
+
+I regularly run coding agents across several machines, including a MacBook, a Mac mini, and Windows PCs. Managing these sessions across different networks meant maintaining SSH servers, configuring routers, or setting up a VPN.
+
+I built `herdvia` to simplify that workflow.
+
+With `herdvia`, I can manage **27 concurrent Codex, Claude Code, and Antigravity sessions across four machines** from a single Herdr window.
+
+The project focuses on three things.
+
+- Simple connections across different networks
+- Explicit device authorization and encrypted communication
+- Reliable support for remote coding across macOS and Windows
+
+I maintain `herdvia` independently and welcome feedback from developers working with similar multi-machine setups.
+
+![4 PCs connected to Herdr via herdvia running Claude Code, Codex, and Antigravity simultaneously](docs/assets/herdr-multi-pc-demo.png)
+
+*The four machines in my Herdr window are `This computer`, `macbook`, `macmini`, and `win1` (Windows and macOS).*
+
+---
+
 ## Table of contents
 
+- [Why I built herdvia](#why-i-built-herdvia)
 - [What is herdvia?](#what-is-herdvia)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
@@ -50,15 +71,13 @@ When you register a remote computer in Herdr (`hc machine add --via <command>`),
 
 **`herdvia` is a drop-in replacement for that `--via` command.** It carries the raw bytes of an `hc` session directly between your machines over [iroh](https://www.iroh.computer) — end-to-end encrypted peer-to-peer QUIC with automatic NAT traversal, seamlessly falling back to a public relay when a direct UDP path is blocked.
 
+![herdvia architecture overview](docs/assets/herdvia-hero.jpg)
+
 | Approach | Router / Port Forwarding | Extra Daemons / Accounts | Network Exposure | Setup Effort |
 |---|---|---|---|---|
 | **SSH (`ssh user@host`)** | Needed across NAT | SSH server on target PC | Exposes SSH port | Medium–High |
 | **Mesh VPN** | Not needed | Full virtual network interface + account | Exposes whole IP interface (unless ACL-tuned) | Medium |
 | **`herdvia`** | **Not needed** | **Single lightweight user-space binary** | **Only `herdr-core connect` to explicitly allowed keys** | **~5 minutes** |
-
-![4 PCs connected to Herdr via herdvia running Claude Code, Codex, and Antigravity simultaneously](docs/assets/herdr-multi-pc-demo.png)
-
-*4 machines (`This computer`, `macbook`, `macmini`, `win1` — Windows + macOS) connected over `herdvia`, running 27 Claude Code, Codex, and Antigravity sessions side-by-side in a single Herdr window.*
 
 ---
 
