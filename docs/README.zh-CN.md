@@ -12,15 +12,37 @@
 
 **无需 SSH 服务器、无需路由器端口转发、无需 VPN，即可将位于不同路由器（NAT）后的电脑作为远程主机接入 [Herdr](https://herdr.dev)。**
 
-![herdvia 架构概览](assets/herdvia-hero.jpg)
-
 > [!NOTE]
 > **非官方 · 实验性项目说明：** `herdvia` 是个人独立项目，与 Herdr / `herdr-core` 项目没有任何关联，也未获得其官方背书或支持。其命令、文件格式与通信协议可能发生不兼容变更。
 
 ---
 
+<a id="why-i-built-herdvia"></a>
+## 我为什么开发 herdvia
+
+我平时在 MacBook、Mac mini 和 Windows PC 等多台电脑上使用编程智能体。要把不同网络中的会话集中起来管理，我得维护 SSH 服务器、在路由器上配置端口转发，或者搭建 VPN。
+
+为了省去这些麻烦，我开发了 `herdvia`。
+
+现在，借助 `herdvia`，我可以在一个 Herdr 窗口中管理 **4 台电脑上同时运行的 27 个 Codex、Claude Code 和 Antigravity 会话**。
+
+开发时，我最看重以下三点。
+
+- 让不同网络中的电脑轻松互联。
+- 设备之间的连接需要用户明确授权，通信全程加密。
+- 在 macOS 和 Windows 混用的环境中也能稳定地进行远程开发。
+
+`herdvia` 由我独立开发和维护。如果你也在多台电脑上使用编程智能体，欢迎分享你的使用体验和建议。
+
+![通过 herdvia 连接 4 台电脑并在同一 Herdr 窗口中同时运行 Claude Code、Codex 与 Antigravity](assets/herdr-multi-pc-demo.png)
+
+*图中的 4 台电脑分别是 `This computer`、`macbook`、`macmini` 和 `win1`，运行 Windows 或 macOS。*
+
+---
+
 ## 目录
 
+- [我为什么开发 herdvia](#why-i-built-herdvia)
 - [什么是 herdvia？](#what-is-herdvia)
 - [工作原理](#how-it-works)
 - [前置准备](#requirements)
@@ -51,15 +73,13 @@
 
 **`herdvia` 是可直接替换 `--via` 命令的点对点（P2P）传输通道。** 它基于 [iroh](https://www.iroh.computer)（支持自动 NAT 穿透并在直连受阻时自动回退至公共中继的端到端加密 P2P QUIC），在你的两台设备之间原样搬运 `hc` 会话的字节流。
 
+![herdvia 架构概览](assets/herdvia-hero.jpg)
+
 | 连接方案 | 路由器端口转发 | 额外服务 / 注册账号 | 网络暴露面 | 配置耗时 |
 |---|---|---|---|---|
 | **SSH (`ssh user@host`)** | 跨内网连接时必需 | 目标电脑需开启 SSH 服务 | 暴露 SSH 端口 | 中～高 |
 | **组网 VPN** | 不需要 | 虚拟网卡驱动 + 平台账号 | 暴露整个虚拟网卡 IP（未精细配置 ACL 时） | 中 |
 | **`herdvia`** | **不需要** | **单个轻量级用户态可执行文件（免账号）** | **仅向显式授权的公钥开放 `herdr-core connect`** | **约 5 分钟** |
-
-![通过 herdvia 连接 4 台电脑并在同一 Herdr 窗口中同时运行 Claude Code、Codex 与 Antigravity](assets/herdr-multi-pc-demo.png)
-
-*通过 `herdvia` 连接的 4 台电脑（`This computer`、`macbook`、`macmini`、`win1` —— Windows + macOS），在单个 Herdr 窗口中并排协同运行 27 个 Claude Code、Codex 与 Antigravity 会话。*
 
 ---
 
