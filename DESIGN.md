@@ -309,13 +309,17 @@ README에서 EndpointId를 공개 게시하지 말라고 안내한다.
   예전에는 `eprint!`가 panic해서 세션이 명령을 실행하기 전에 끊기거나, `session ended`를 쓰는 Drop 안에서 panic이 났다.
   로그를 쓰지 못한다고 세션과 에이전트를 멈출 이유는 없어서 버리는 쪽을 택했다. 버린 줄은 흔적 없이 사라진다(세지도, 나중에 알리지도 않는다).
   시작하다 실패할 때의 마지막 오류 줄도 쓰지 못하면 버린다(종료 코드 255는 그대로다).
-- 속도 제한은 단조 시계 기준의 토큰 버킷 둘이다. 미인증 버킷(`rejected peer <id>`, `incoming connection failed: <오류>`)은 한꺼번에 30줄, 그 뒤 10초에 1줄,
+- 속도 제한은 단조 시계 기준의 토큰 버킷 둘이다. 미인증 버킷(`rejected peer <id>`, `incoming connection from <주소> failed: <오류>`)은 한꺼번에 30줄, 그 뒤 10초에 1줄,
   나머지 줄의 버킷은 한꺼번에 60줄, 그 뒤 1초에 1줄이다. 버킷이 차 있는 동안에는 토큰이 더 쌓이지 않는다.
   EndpointId만 알면 누구나 미인증 줄을 만들 수 있으므로, 버킷을 나눠 그쪽 홍수가 인가된 피어의 줄을 밀어내지 못하게 한다.
   버킷이 비면 그 줄을 버리고 종류별로 센다. 그 종류의 다음 줄이 허용될 때 같은 시각으로 바로 앞에
   `suppressed <N> log lines about unauthenticated connections` 또는 `suppressed <N> other log lines`(N이 1이면 `line`)를 한 번 쓰고 수를 0으로 돌린다.
   요약 줄은 토큰을 쓰지 않는다. 그 종류의 줄이 더 오지 않으면 요약도 나오지 않는다.
-- 받는 쪽 훅이 거부한 연결은 `rejected peer <id>` 한 줄만 남긴다. 그 밖의 들어오는 핸드셰이크 실패는 `incoming connection failed: <오류>`다.
+- 받는 쪽 훅이 거부한 연결은 `rejected peer <id>` 한 줄만 남긴다. 그 밖의 들어오는 핸드셰이크 실패는 `incoming connection from <주소> failed: <오류>`다.
+  주소는 IP와 포트이거나, 릴레이를 거쳤으면 릴레이 URL과 상대의 EndpointId다.
+- 첫 패킷이 복호화되지 않으면 기록하지 않고 응답 없이 버린다. 대부분 에이전트가 스스로 릴레이에 보낸 주소 확인(QAD) 탐침에 늦게 온 답이고,
+  iroh가 이를 새 연결로 넘긴다. 하루 수천 줄이 쌓여 다른 줄을 로그 상한 밖으로 밀어내서 뺐다. 누구인지 확인되기 전의 패킷이라 남길 상대도 없다.
+  대신 아무 데이터나 보내는 스캔도 로그에 보이지 않는다.
 - 세션 기록: 인가된 피어의 스트림이 줄 검사를 통과해 명령을 실행하기 직전에 `session started: <이름> (fingerprint <지문>), herdr session <세션>`을 남긴다
   (세션 이름이 없으면 `, herdr session ...`이 빠진다. 이름은 같은 EndpointId를 가진 첫 inbound 항목의 이름이다).
   끝나면 `session ended: <같은 설명>: <사유>`를 남긴다. 사유는 정상 종료면 `exit code <n>`(Unix 시그널 종료는 128+n), 원격이 스트림을 멈추면

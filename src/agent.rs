@@ -46,6 +46,13 @@ pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
                 let Some(incoming) = incoming else { break Ok(()); };
                 let network = network.clone();
                 sessions.spawn(async move {
+                    // Not a client's first packet: usually a relay's late answer to this endpoint's
+                    // own address probe. Nothing in it is authenticated, so there is no one to report.
+                    if incoming.decrypt().is_none() {
+                        incoming.ignore();
+                        return Ok(());
+                    }
+                    let from = incoming.remote_addr();
                     match incoming.await {
                         Ok(conn) => {
                             if conn.alpn() == crate::pair::codec::PAIR_ALPN {
@@ -58,7 +65,7 @@ pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
                         Err(ConnectingError::LocallyRejected { .. }) => {}
                         Err(err) => log::line(
                             log::Kind::Unauthenticated,
-                            &format!("incoming connection failed: {err}"),
+                            &format!("incoming connection from {from:?} failed: {err}"),
                         ),
                     }
                     Ok(())
