@@ -47,6 +47,12 @@ pub(crate) fn watch_disconnect(stream: &ServerStream) -> io::Result<Watcher> {
     stream.as_fd().try_clone_to_owned()
 }
 
+/// Ends this process at once, without running destructors or exit handlers.
+pub(crate) fn exit_now(code: i32) -> ! {
+    // SAFETY: _exit takes any code and does not return.
+    unsafe { libc::_exit(code) }
+}
+
 pub(crate) struct Shutdown {
     interrupt: Signal,
     terminate: Signal,

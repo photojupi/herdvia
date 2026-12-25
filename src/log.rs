@@ -3,10 +3,13 @@
 //! single line of limited length and limits how fast lines are written.
 
 use std::{
+    env,
     fs::{File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
+    panic,
     path::Path,
     sync::{LazyLock, Mutex, PoisonError},
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -168,6 +171,64 @@ fn write_line(out: &mut impl Write, kind: Kind, suppressed: u64, text: &str) {
     }
     lines.push_str(&format!("{stamp} herdvia: {}\n", sanitize(text)));
     let _ = out.write_all(lines.as_bytes());
+}
+
+/// Makes a panic one stamped line, followed by the usual message if RUST_BACKTRACE is set and not
+/// 0. After a panic that breaks the agent, ends the process with exit code 101: in a release build
+/// a worker whose I/O driver panics only unwinds, and the others then wait for the driver for ever.
+/// Any other panic stays within its task, so that a remote that causes one ends no other session.
+pub fn hook_panics() {
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        let place = info.location();
+        let message = info.payload_as_str().unwrap_or("<no message>");
+        let text = format!(
+            "panic in thread '{}' at {}: {message}",
+            thread::current().name().unwrap_or("<unnamed>"),
+            place.map_or("<unknown>".to_owned(), |place| place.to_string())
+        );
+        let backtrace = || {
+            if env::var_os("RUST_BACKTRACE").is_some_and(|value| value != "0") {
+                previous(info);
+            }
+        };
+        if no_worker_thread(message) || place.is_some_and(|place| breaks_runtime(place.file())) {
+            // Writing can block for ever: on a full pipe, or while a trim on a hung disk has
+            // standard error locked. Without memory for this thread, go on without it.
+            let _ = thread::Builder::new().spawn(|| {
+                thread::sleep(Duration::from_secs(5));
+                crate::ipc::exit_now(101);
+            });
+            // Without the rate limit. Standard error stays locked, so that no trim is cut short.
+            let mut stderr = io::stderr().lock();
+            write_line(&mut stderr, Kind::Other, 0, &text);
+            backtrace();
+            crate::ipc::exit_now(101);
+        }
+        line(Kind::Other, &text);
+        backtrace();
+    }));
+}
+
+/// Whether this is the panic of tokio's spawn_blocking when the system has no thread to give. Its
+/// location is the caller's, in any crate, and iroh's relay actor does not come back after it.
+fn no_worker_thread(message: &str) -> bool {
+    message.starts_with("OS can't spawn worker thread")
+}
+
+/// Whether a panic in this source file is one of the tokio runtime itself or of mio, which it
+/// polls for I/O. Both `/` and `\` separate, as release builds for Windows are cross-compiled.
+fn breaks_runtime(file: &str) -> bool {
+    let parts: Vec<&str> = file.split(['/', '\\']).collect();
+    // Not tokio-util and others, whose names go on before the version.
+    let versioned = |part: &str, name: &str| {
+        part.strip_prefix(name)
+            .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    parts.windows(3).any(|part| {
+        part[1] == "src"
+            && (versioned(part[0], "mio-") || versioned(part[0], "tokio-") && part[2] == "runtime")
+    })
 }
 
 fn unix_now() -> u64 {
@@ -372,6 +433,202 @@ pub(crate) async fn trim_if_due(path: &Path, last: &mut Option<u64>) {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn only_a_panic_in_the_runtime_or_mio_breaks_the_runtime() {
+        let registry = "/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f";
+        for (file, expected) in [
+            ("tokio-1.54.1/src/runtime/io/driver.rs", true),
+            ("tokio-1.54.1/src/runtime/time/mod.rs", true),
+            ("mio-1.2.4/src/sys/windows/selector.rs", true),
+            ("tokio-1.54.1/src/sync/mutex.rs", false),
+            ("tokio-util-0.7.20/src/runtime/mod.rs", false),
+            ("tokio-stream-0.1.19/src/lib.rs", false),
+            ("iroh-1.4.2/src/runtime/io.rs", false),
+            ("mio-1.2.4/tests/tcp.rs", false),
+            ("src/network.rs", false),
+        ] {
+            for path in [file.to_owned(), format!("{registry}/{file}")] {
+                assert_eq!(breaks_runtime(&path), expected, "{path}");
+                let path = path.replace('/', "\\");
+                assert_eq!(breaks_runtime(&path), expected, "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_panic_of_spawn_blocking_is_about_a_missing_worker_thread() {
+        for (message, expected) in [
+            (
+                "OS can't spawn worker thread: Resource temporarily unavailable (os error 35)",
+                true,
+            ),
+            ("cannot run: OS can't spawn worker thread", false),
+            ("<no message>", false),
+        ] {
+            assert_eq!(no_worker_thread(message), expected, "{message}");
+        }
+    }
+
+    /// The descriptors that are kqueues.
+    #[cfg(target_os = "macos")]
+    fn pollers() -> Vec<i32> {
+        let now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        (0..1024)
+            .filter(|&fd| {
+                // SAFETY: with no changes and no room for events, kevent only checks fd.
+                unsafe { libc::kevent(fd, std::ptr::null(), 0, std::ptr::null_mut(), 0, &now) == 0 }
+            })
+            .collect()
+    }
+
+    /// Makes `poller` something that cannot be polled.
+    #[cfg(target_os = "macos")]
+    fn break_poller(poller: i32) {
+        use std::os::fd::AsRawFd;
+        let null = File::open("/dev/null").unwrap();
+        // SAFETY: both are open descriptors, and this process only waits to be ended.
+        assert_ne!(unsafe { libc::dup2(null.as_raw_fd(), poller) }, -1);
+    }
+
+    /// The handles that are I/O completion ports.
+    #[cfg(windows)]
+    fn pollers() -> Vec<isize> {
+        use windows_sys::Win32::{
+            Foundation::WAIT_TIMEOUT,
+            System::IO::{GetQueuedCompletionStatusEx, OVERLAPPED_ENTRY},
+        };
+        (4..16_384)
+            .step_by(4)
+            .filter(|&handle: &isize| {
+                let mut entry = OVERLAPPED_ENTRY::default();
+                let mut removed = 0;
+                // SAFETY: entry has room for the one packet asked for. A value that is not a
+                // completion port's handle only fails the call.
+                let found = unsafe {
+                    GetQueuedCompletionStatusEx(handle as _, &mut entry, 1, &mut removed, 0, 0)
+                };
+                found != 0 || io::Error::last_os_error().raw_os_error() == Some(WAIT_TIMEOUT as i32)
+            })
+            .collect()
+    }
+
+    /// Closes the completion port.
+    #[cfg(windows)]
+    fn break_poller(poller: isize) {
+        // SAFETY: an open handle, whose owner only waits for this process to be ended.
+        assert_ne!(
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(poller as _) },
+            0
+        );
+    }
+
+    /// Takes the I/O driver's poller away from a runtime, as when the system fails to poll it,
+    /// and goes on living, as an agent whose runtime is stuck does.
+    #[cfg(any(target_os = "macos", windows))]
+    fn break_driver() -> ! {
+        hook_panics();
+        let others = pollers();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        // Keeps the workers polling.
+        let (ticked, tick) = std::sync::mpsc::channel();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                let _ = ticked.send(());
+            }
+        });
+        // The workers have started and poll.
+        tick.recv().unwrap();
+        let mut found = pollers();
+        found.retain(|poller| !others.contains(poller));
+        // Any other new completion port is not the runtime's to break.
+        #[cfg(windows)]
+        assert_eq!(found.len(), 1, "new completion ports: {found:?}");
+        assert!(!found.is_empty());
+        for poller in found {
+            break_poller(poller);
+        }
+        loop {
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    /// Also shows when a tokio update moves the driver to where `breaks_runtime` misses it.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_failed_io_driver_ends_the_process_with_a_stamped_line() {
+        if env::var_os(CHILD).is_some() {
+            break_driver();
+        }
+        let output = fails_with_101("a_failed_io_driver_ends_the_process_with_a_stamped_line");
+        let line = output.lines().next().unwrap_or_default();
+        assert!(parse(line.as_bytes()).is_some(), "{output}");
+        assert!(
+            line.contains(" herdvia: panic in thread 'tokio-rt-worker' at "),
+            "{output}"
+        );
+        assert!(line.contains("driver.rs:"), "{output}");
+    }
+
+    #[test]
+    fn a_fatal_panic_ends_the_process_even_when_standard_error_blocks() {
+        if env::var_os(CHILD).is_some() {
+            hook_panics();
+            let (locked, lock) = std::sync::mpsc::channel();
+            thread::spawn(move || {
+                let mut stderr = io::stderr().lock();
+                locked.send(()).unwrap();
+                // Blocks once the pipe is full: the parent reads it only after this process ends.
+                loop {
+                    let _ = stderr.write_all(&[b'\n'; 4096]);
+                }
+            });
+            lock.recv().unwrap();
+            panic!("OS can't spawn worker thread: test");
+        }
+        fails_with_101("a_fatal_panic_ends_the_process_even_when_standard_error_blocks");
+    }
+
+    const CHILD: &str = "HERDVIA_TEST_CHILD";
+
+    /// Runs this test again as a child with `CHILD` set, which has to end with exit code 101
+    /// within 20 seconds. Returns what it wrote to standard error.
+    fn fails_with_101(test: &str) -> String {
+        let mut child = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", &format!("log::tests::{test}"), "--nocapture"])
+            .env(CHILD, "1")
+            .env_remove("RUST_BACKTRACE")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break Some(status);
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                break None;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let mut output = String::new();
+        let mut stderr = child.stderr.take().unwrap();
+        stderr.read_to_string(&mut output).unwrap();
+        let status = status.unwrap_or_else(|| panic!("the process stayed: {output}"));
+        assert_eq!(status.code(), Some(101), "{status}: {output}");
+        output
+    }
 
     #[test]
     fn formats_known_times() {

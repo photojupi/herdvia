@@ -12,6 +12,8 @@ enum Command {
     Agent,
     #[cfg(windows)]
     AgentLog,
+    #[cfg(windows)]
+    AgentSupervised,
     AgentInstall,
     AgentUninstall,
     AgentReload,
@@ -67,6 +69,9 @@ fn parse(args: Vec<String>) -> io::Result<Command> {
         [cmd] if cmd == "agent" => Ok(Command::Agent),
         #[cfg(windows)]
         [cmd, flag] if cmd == "agent" && flag == "--log" => Ok(Command::AgentLog),
+        // Not in the usage or help: only `agent --log` runs it.
+        #[cfg(windows)]
+        [cmd, flag] if cmd == "agent" && flag == "--supervised" => Ok(Command::AgentSupervised),
         [cmd, action] if cmd == "agent" && action == "install" => Ok(Command::AgentInstall),
         [cmd, action] if cmd == "agent" && action == "uninstall" => Ok(Command::AgentUninstall),
         [cmd, action] if cmd == "agent" && action == "reload" => Ok(Command::AgentReload),
@@ -159,8 +164,7 @@ fn parse(args: Vec<String>) -> io::Result<Command> {
     }
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let args: io::Result<Vec<String>> = std::env::args_os()
         .skip(1)
         .map(|arg| {
@@ -168,7 +172,28 @@ async fn main() {
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "arguments must be UTF-8"))
         })
         .collect();
-    let result = match ipc::reject_root().and(args).and_then(parse) {
+    let command = ipc::reject_root().and(args).and_then(parse);
+    // Without a tokio runtime: it has to outlive what breaks the agent's.
+    #[cfg(windows)]
+    if matches!(command, Ok(Command::AgentLog)) {
+        exit(herdvia::launchd::supervise().map(|()| 0));
+    }
+    let agent = match &command {
+        Ok(Command::Agent) => true,
+        #[cfg(windows)]
+        Ok(Command::AgentSupervised) => true,
+        _ => false,
+    };
+    if agent {
+        // Before the runtime exists: its workers poll for I/O as soon as they start.
+        herdvia::hook_panics();
+    }
+    run(command);
+}
+
+#[tokio::main]
+async fn run(command: io::Result<Command>) {
+    let result = match command {
         #[cfg(unix)]
         Ok(Command::Agent) => herdvia::agent::run(herdvia::launchd::log_path())
             .await
@@ -176,10 +201,7 @@ async fn main() {
         #[cfg(windows)]
         Ok(Command::Agent) => herdvia::agent::run(None).await.map(|()| 0),
         #[cfg(windows)]
-        Ok(Command::AgentLog) => match herdvia::launchd::redirect_log() {
-            Ok(path) => herdvia::agent::run(Some(path)).await.map(|()| 0),
-            Err(err) => Err(err),
-        },
+        Ok(Command::AgentSupervised) => herdvia::launchd::run_supervised().await.map(|()| 0),
         Ok(Command::AgentInstall) => herdvia::launchd::install().await.map(|()| 0),
         #[cfg(unix)]
         Ok(Command::AgentUninstall) => herdvia::launchd::uninstall().map(|()| 0),
@@ -203,6 +225,11 @@ async fn main() {
         Ok(command) => manage(command).await.map(|()| 0),
         Err(err) => Err(err),
     };
+    // Tokio's stdin may have a blocked reader thread. EXIT must not wait for it.
+    exit(result);
+}
+
+fn exit(result: io::Result<i32>) -> ! {
     let code = match result {
         Ok(code) => code,
         Err(err) => {
@@ -211,7 +238,6 @@ async fn main() {
             255
         }
     };
-    // Tokio's stdin may have a blocked reader thread. EXIT must not wait for it.
     std::process::exit(code);
 }
 
@@ -460,6 +486,20 @@ mod tests {
         ] {
             assert!(parse(args.into_iter().map(str::to_owned).collect()).is_err());
         }
+    }
+
+    #[test]
+    fn agent_supervised_is_windows_only_and_not_in_the_usage() {
+        let result = parse(vec!["agent".into(), "--supervised".into()]);
+        #[cfg(windows)]
+        assert!(matches!(result.unwrap(), Command::AgentSupervised));
+        #[cfg(not(windows))]
+        assert!(result.is_err());
+        let err = parse(args(&["agent", "--supervised", "extra"]))
+            .err()
+            .unwrap();
+        assert!(!err.to_string().contains("supervised"), "{err}");
+        assert!(!help::command("agent").unwrap().contains("supervised"));
     }
 
     #[test]

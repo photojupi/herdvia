@@ -564,7 +564,7 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 | `herdvia doctor` | 何も変更せずにこのマシンの設定状態（実行ファイル、データフォルダ、`secret.key`、`peers`、`herdr-core`、自動起動、エージェント、リレー、ピア接続、保留中の着信試行）を点検します。`ok`/`warn`/`fail` の行を出力し（ピア接続はピアごとに 1 行、前の段階が失敗した場合は後続の点検を省略）、1 つでも失敗があれば終了コード `1` で終了します。[`herdvia doctor` を実行する](#run-herdvia-doctor)を参照。 |
 | `herdvia --version` | `herdvia <バージョン>` を表示します。 |
 | `herdvia --help` | コマンド一覧と使い方を表示します（`-h`、`herdvia help` も同じ）。`herdvia <command> --help`（`-h`）で個別コマンドの使い方と例を表示します。ファイルは一切読まず、エージェントの起動も不要です。 |
-| `herdvia agent` | エージェントをフォアグラウンドで実行します（`Ctrl-C` で停止）。Windows では `herdvia agent --log` で出力を `%LOCALAPPDATA%\herdvia\herdvia.log` に追記します。 |
+| `herdvia agent` | エージェントをフォアグラウンドで実行します（`Ctrl-C` で停止）。Windows では `herdvia agent --log` で出力を `%LOCALAPPDATA%\herdvia\herdvia.log` に追記し、エージェントが予期せず終了した場合は再起動します。 |
 | `herdvia agent install` | ログイン時の自動起動を登録し、今すぐエージェントを起動します（macOS、Windows）。 |
 | `herdvia agent uninstall` | 自動起動エージェントを停止し、登録を解除します。データフォルダとログは残ります。 |
 | `herdvia agent reload` | 稼働中のエージェントに `peers` を再読み込みさせ、待機中のアウトバウンド接続を今すぐ再試行させて `reloaded: peers re-read; waiting connections retry now` を出力します。エージェントが起動していない場合は終了コード `255` で失敗します（`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`）。エージェントがエラーを返した場合や、macOS/Unix で 1 秒間要求を拒否し続けた場合も終了コード `255` で終了します。 |
@@ -601,13 +601,15 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 `herdvia agent install` は現在のユーザーの `Run` レジストリキー（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）に `conhost.exe --headless "<herdvia.exe のパス>" agent --log` を登録し、コンソールウィンドウなしで即座に起動します。管理者権限、サービス、タスクスケジューラは一切使用しません。
 
 - **必ず通常の（管理者ではない）PowerShell ウィンドウから実行してください。** 管理者 PowerShell では拒否され、エージェント自体も「管理者として実行」したウィンドウからは起動を拒否します（[セキュリティモデル](#security-model)を参照）。
+- **再起動:** エージェントが予期せず終了すると、並行して動作する 2 つ目の `herdvia.exe` プロセスが 5 秒後に再起動します。終了が繰り返されると間隔は 2 倍ずつ最大 5 分まで延び、10 分以上動作した後は 5 秒に戻ります。
+- **停止:** `herdvia agent uninstall` を実行してください。タスクマネージャーで終了したエージェントは再起動されます。`install` と `uninstall` は、応答しなくなったエージェントも終了させます。
 
 <details>
 <summary>その他の条件とログファイル</summary>
 
 - `HERDVIA_DIR` が設定されている場合や、自動起動が未登録の状態でフォアグラウンドのエージェントが動作中の場合は拒否します（一度自動起動を登録した後は、再実行すると稼働中のデフォルトフォルダのエージェントを停止して新しいエージェントを起動します）。
 - 実行ファイルのパスに `%` を含めることはできず、登録コマンドライン全体が 259 UTF-16 コード単位以内に収まる必要があります。
-- ログは `%LOCALAPPDATA%\herdvia\herdvia.log` に出力されます（180 日を過ぎた行は削除され、ファイルが 10 MiB を超えると切り詰められます）。エージェントが途中で終了した場合、Windows は自動再起動せず次回サインイン時に起動します。
+- ログは `%LOCALAPPDATA%\herdvia\herdvia.log` に出力されます（180 日を過ぎた行は削除され、ファイルが 10 MiB を超えると切り詰められます）。
 
 </details>
 
@@ -856,6 +858,7 @@ Run herdvia agent reload to retry now.
 | **`peers`** | ピア許可リスト（1 行に `<名前> <EndpointId> <in\|out\|both>`、`listen`・`connect` または `allow`・`accept`・`revoke` で管理） |
 | **`agent.sock`** | macOS/Unix のローカル Unix ドメインソケット（Windows は代わりにユーザー SID 別の名前付きパイプを使用） |
 | **`agent.lock`** | Windows のみ。エージェントが実行中にロックするファイルで、1 つのデータフォルダでエージェントが 1 つだけ動くようにします。エージェント停止後も残ります。 |
+| **`supervisor.lock`** | Windows のみ。エージェントを再起動する自動起動プロセスが実行中にロックするファイルで、このプロセスが 1 つだけ動くようにします。プロセス停止後も残ります。 |
 | **ログ（macOS 自動起動時）** | `~/Library/Logs/herdvia.log` |
 | **ログ（Windows 自動起動時）** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **ログ（`herdvia agent` 手動起動時）** | 標準エラー出力（`stderr`） |

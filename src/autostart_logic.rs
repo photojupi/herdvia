@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, process::ExitStatus, time::Duration};
 
 pub(crate) fn run_command(executable: &[u16]) -> io::Result<Vec<u16>> {
     if executable.contains(&0) {
@@ -64,7 +64,7 @@ pub(crate) fn install_requires_stop(registered: bool, running: bool) -> io::Resu
     if !registered && running {
         return Err(io::Error::new(
             io::ErrorKind::AddrInUse,
-            "an agent is running without an autostart registration; stop it before installing",
+            "an agent is running without an autostart registration; stop it, for example with herdvia agent uninstall, before installing",
         ));
     }
     Ok(running)
@@ -100,9 +100,141 @@ pub(crate) fn unstable_path(executable: &str, temp: &str) -> bool {
                     .is_some_and(|suffix| suffix.starts_with('\\'))))
 }
 
+/// Whether a program's path is that of a herdvia executable: `own`, this process's, which may have
+/// another name, or any herdvia.exe. An upgrade renames the running one to `herdvia.exe.old`, or
+/// `herdvia.exe.<random>.old`.
+pub(crate) fn is_herdvia(path: &str, own: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    path.eq_ignore_ascii_case(own)
+        || name
+            .to_ascii_lowercase()
+            .strip_prefix("herdvia.exe")
+            .is_some_and(|rest| {
+                matches!(rest, "" | ".old")
+                    || rest
+                        .strip_prefix('.')
+                        .and_then(|rest| rest.strip_suffix(".old"))
+                        .is_some_and(|random| !random.is_empty())
+            })
+}
+
+/// Seconds until the agent is started again, after the `previous` wait (0 before the first) and
+/// a run of `ran_for`.
+fn restart_delay(previous: u64, ran_for: Duration) -> u64 {
+    if previous == 0 || ran_for >= Duration::from_secs(10 * 60) {
+        5
+    } else {
+        (previous * 2).min(5 * 60)
+    }
+}
+
+/// Runs the agent until it ends with exit code 0, which means that it was stopped on purpose.
+/// `run` starts it and waits: how it ended, and how long it ran. `pause` logs why the agent is
+/// started again and waits that long first.
+pub(crate) fn supervise(
+    mut run: impl FnMut() -> (io::Result<ExitStatus>, Duration),
+    mut pause: impl FnMut(&str, Duration),
+) {
+    let mut delay = 0;
+    loop {
+        let (ended, ran_for) = run();
+        let why = match ended {
+            Ok(status) if status.success() => return,
+            Ok(status) => format!("the agent ended ({status})"),
+            Err(err) => format!("cannot start the agent: {err}"),
+        };
+        delay = restart_delay(delay, ran_for);
+        pause(
+            &format!("{why}; starting it again in {delay} seconds"),
+            Duration::from_secs(delay),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_herdvia_accepts_only_its_own_path_and_the_names_of_an_upgrade() {
+        for (path, expected) in [
+            (r"C:\Tools\herdvia.exe", true),
+            (r"C:\Tools\HERDVIA.exe.old", true),
+            (r"C:\Tools\herdvia.exe.x1.old", true),
+            (r"C:\TOOLS\hv.exe", true),
+            (r"C:\Other\hv.exe", false),
+            (r"C:\Tools\herdvia-backup.exe", false),
+            (r"C:\Tools\herdvia.exe.bak", false),
+            (r"C:\Tools\herdvia.exe..old", false),
+            (r"C:\Tools\herdvia.exe-x.old", false),
+            ("herdvia", false),
+            (r"C:\herdvia\backup.exe", false),
+            (r"C:\Tools\my-herdvia.exe", false),
+            (r"C:\Tools\herd.exe", false),
+            (r"C:\Tools\herdvi가.exe", false),
+            ("", false),
+        ] {
+            assert_eq!(is_herdvia(path, r"C:\Tools\hv.exe"), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn restart_delay_backs_off_until_a_run_lasts() {
+        let mut delay = 0;
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            delay = restart_delay(delay, Duration::ZERO);
+            seen.push(delay);
+        }
+        assert_eq!(seen, [5, 10, 20, 40, 80, 160, 300, 300]);
+        assert_eq!(restart_delay(20, Duration::from_secs(599)), 40);
+        assert_eq!(restart_delay(300, Duration::from_secs(600)), 5);
+    }
+
+    fn exit_status(code: u8) -> ExitStatus {
+        #[cfg(unix)]
+        return std::os::unix::process::ExitStatusExt::from_raw(i32::from(code) << 8);
+        #[cfg(windows)]
+        return std::os::windows::process::ExitStatusExt::from_raw(u32::from(code));
+    }
+
+    #[test]
+    fn supervise_starts_the_agent_again_until_it_ends_with_0() {
+        let short = Duration::from_secs(1);
+        let mut runs = [
+            (Ok(exit_status(101)), short),
+            (Err(io::Error::other("no memory")), Duration::ZERO),
+            (Ok(exit_status(255)), Duration::from_secs(3_600)),
+            (Ok(exit_status(1)), short),
+            (Ok(exit_status(0)), short),
+        ]
+        .into_iter();
+        let mut pauses = Vec::new();
+        supervise(
+            || runs.next().unwrap(),
+            |text, delay| pauses.push((text.to_owned(), delay.as_secs())),
+        );
+        assert!(runs.next().is_none());
+        let ended = |code, delay| {
+            let status = exit_status(code);
+            (
+                format!("the agent ended ({status}); starting it again in {delay} seconds"),
+                delay,
+            )
+        };
+        assert_eq!(
+            pauses,
+            [
+                ended(101, 5),
+                (
+                    "cannot start the agent: no memory; starting it again in 10 seconds".into(),
+                    10
+                ),
+                ended(255, 5),
+                ended(1, 10),
+            ]
+        );
+    }
 
     #[test]
     fn run_command_always_quotes_the_path_and_terminates_with_nul() {

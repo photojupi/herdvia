@@ -58,7 +58,7 @@ use windows_sys::Win32::{
     },
     System::{
         IO::{IO_STATUS_BLOCK, OVERLAPPED},
-        Threading::{GetCurrentProcess, OpenProcessToken},
+        Threading::{GetCurrentProcess, OpenProcessToken, TerminateProcess},
     },
 };
 
@@ -103,17 +103,33 @@ pub fn listen(dir: &Path) -> io::Result<Listener> {
     })
 }
 
+/// The file in the data directory that the agent holds locked.
+pub(crate) const AGENT_LOCK: &str = "agent.lock";
+/// The file in the data directory that the supervisor (`agent --log`) holds locked. The agent
+/// that it starts has the file open too, without a lock.
+pub(crate) const SUPERVISOR_LOCK: &str = "supervisor.lock";
+
 /// Holds agent.lock in the data directory for as long as the agent runs.
 fn lock_agent(dir: &Path) -> io::Result<File> {
+    hold_lock(dir, AGENT_LOCK)
+}
+
+/// Opens a lock file in the data directory without locking it.
+pub(crate) fn open_lock(dir: &Path, name: &str) -> io::Result<File> {
     check_ancestors(dir, &current_sid()?)?;
-    // No FILE_SHARE_DELETE: the name cannot be removed while the lock is held.
-    let lock = OpenOptions::new()
+    // No FILE_SHARE_DELETE: the name cannot be removed while the file is open.
+    OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(dir.join("agent.lock"))?;
+        .open(dir.join(name))
+}
+
+/// Opens and locks a lock file in the data directory, until the returned file is closed.
+pub(crate) fn hold_lock(dir: &Path, name: &str) -> io::Result<File> {
+    let lock = open_lock(dir, name)?;
     match lock_byte(&lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY) {
         Ok(()) => Ok(lock),
         Err(err) if err.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) => Err(io::Error::new(
@@ -171,22 +187,21 @@ pub async fn connect(dir: &Path) -> io::Result<ClientStream> {
     if env::var_os("HERDVIA_DIR").is_some() {
         connect_override(dir).await
     } else {
-        connect_default().await
+        connect_named(&default_pipe()?).await
     }
 }
 
 pub(crate) async fn connect_override(dir: &Path) -> io::Result<ClientStream> {
-    let sid = current_sid()?;
-    let name = name_for_dir(&sid, Some(dir))?;
-    connect_named(&name, &sid).await
+    connect_named(&name_for_dir(&current_sid()?, Some(dir))?).await
 }
 
-pub(crate) async fn connect_default() -> io::Result<ClientStream> {
-    let sid = current_sid()?;
-    connect_named(&pipe_name(&sid, None), &sid).await
+/// The name of the pipe that the agent opens without HERDVIA_DIR.
+pub(crate) fn default_pipe() -> io::Result<String> {
+    Ok(pipe_name(&current_sid()?, None))
 }
 
-async fn connect_named(name: &str, sid: &str) -> io::Result<ClientStream> {
+/// Connects to a pipe that this user owns.
+pub(crate) async fn connect_named(name: &str) -> io::Result<ClientStream> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
     let stream = loop {
         match ClientOptions::new().open(name) {
@@ -201,7 +216,7 @@ async fn connect_named(name: &str, sid: &str) -> io::Result<ClientStream> {
             Err(err) => return Err(err),
         }
     };
-    check_owner(&stream, sid)?;
+    check_owner(&stream, &current_sid()?)?;
     Ok(stream)
 }
 
@@ -250,6 +265,14 @@ pub(crate) async fn disconnected(watcher: Watcher) -> io::Error {
     }
 }
 
+/// Ends this process at once, without running destructors or exit handlers.
+pub(crate) fn exit_now(code: i32) -> ! {
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that is always valid for this process.
+    unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
+    // Not reached: ending the current process does not return.
+    std::process::abort()
+}
+
 pub(crate) struct Shutdown(CtrlC);
 
 impl Shutdown {
@@ -274,7 +297,7 @@ pub fn home_dir() -> io::Result<PathBuf> {
 }
 
 /// The data directory that `data_dir` gives without HERDVIA_DIR.
-fn default_dir() -> io::Result<PathBuf> {
+pub(crate) fn default_dir() -> io::Result<PathBuf> {
     Ok(env_path("APPDATA")?.join("herdvia"))
 }
 
@@ -1087,11 +1110,18 @@ fn sid_string(sid: PSID) -> io::Result<String> {
     String::from_utf16(string).map_err(io::Error::other)
 }
 
-fn current_sid() -> io::Result<String> {
+pub(crate) fn current_sid() -> io::Result<String> {
+    // SAFETY: GetCurrentProcess needs no arguments and returns a pseudo-handle.
+    process_sid(unsafe { GetCurrentProcess() })
+}
+
+/// The SID of the user that a process runs as, through a handle with
+/// PROCESS_QUERY_LIMITED_INFORMATION access.
+pub(crate) fn process_sid(process: HANDLE) -> io::Result<String> {
     let mut token = null_mut();
-    // SAFETY: GetCurrentProcess needs no arguments; token is writable and only
-    // TOKEN_QUERY access is requested for the current process's token.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+    // SAFETY: callers pass a live process handle; token is writable and only
+    // TOKEN_QUERY access is requested for that process's token.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: OpenProcessToken succeeded and transfers one owned handle to us.
@@ -1147,7 +1177,7 @@ fn security_descriptor(sddl: &str) -> io::Result<LocalAllocation> {
     Ok(LocalAllocation(descriptor))
 }
 
-fn create_pipe(name: &str, sid: &str, first: bool) -> io::Result<NamedPipeServer> {
+pub(crate) fn create_pipe(name: &str, sid: &str, first: bool) -> io::Result<NamedPipeServer> {
     // Set the owner explicitly, including for elevated users whose token's
     // default owner might otherwise be the Administrators group.
     let descriptor = security_descriptor(&format!("O:{sid}D:P(A;;GA;;;{sid})"))?;
