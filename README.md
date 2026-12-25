@@ -551,7 +551,7 @@ This builds `main` and installs into `~/.cargo/bin` (`%USERPROFILE%\.cargo\bin` 
 | `herdvia doctor` | Check this machine's setup (executable, data folder, `secret.key`, `peers`, `herdr-core`, automatic startup, agent, relay, peer connections, pending attempts) without changing anything. Prints `ok`/`warn`/`fail` lines (including one per peer, omitting dependent checks when an earlier step fails) and exits with `1` if any check fails. See [Run `herdvia doctor`](#run-herdvia-doctor). |
 | `herdvia --version` | Print `herdvia <version>`. |
 | `herdvia --help` | Print command overview and usage (`-h` and `herdvia help` do the same), or `herdvia <command> --help` (`-h`) for one command's usage and an example. Reads no files and does not require a running agent. |
-| `herdvia agent` | Run the agent in the foreground (stop with `Ctrl-C`). On Windows, `herdvia agent --log` appends its output to `%LOCALAPPDATA%\herdvia\herdvia.log`. |
+| `herdvia agent` | Run the agent in the foreground (stop with `Ctrl-C`). On Windows, `herdvia agent --log` appends its output to `%LOCALAPPDATA%\herdvia\herdvia.log` and starts the agent again if it ends unexpectedly. |
 | `herdvia agent install` | Register automatic startup at login and start the agent immediately (macOS, Windows). |
 | `herdvia agent uninstall` | Stop the background agent and remove automatic startup registration. Preserves the data folder and logs. |
 | `herdvia agent reload` | Have the running agent re-read `peers` and retry waiting outbound connections immediately, printing `reloaded: peers re-read; waiting connections retry now`. Fails with exit code `255` if no agent is running (`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`). It also exits `255` if the agent returns an error or, on macOS/Unix, keeps refusing the request for a second. |
@@ -586,13 +586,15 @@ On any error, `herdvia` writes a single line prefixed with `herdvia:` to `stderr
 `herdvia agent install` adds a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that runs `conhost.exe --headless "<path to herdvia.exe>" agent --log` at sign-in without a console window, and starts it immediately. No administrator privileges, Windows services, or scheduled tasks are used.
 
 - **Must be run from a normal (non-elevated) PowerShell window** — `install` refuses to run as administrator, and the agent itself refuses to start from a window opened with "Run as administrator" (see [Security model](#security-model)).
+- **Restarts:** If the agent ends unexpectedly, a second `herdvia.exe` process starts it again after 5 seconds. The delay doubles up to 5 minutes while the agent keeps ending, and returns to 5 seconds after a run of at least 10 minutes.
+- **Stopping:** Run `herdvia agent uninstall`. An agent that you end in Task Manager is started again. `install` and `uninstall` also end an agent that no longer answers.
 
 <details>
 <summary>Other conditions and the log file</summary>
 
 - Refuses to install if `HERDVIA_DIR` is set, or if a foreground agent is running before automatic startup has been registered. (Once automatic startup is registered, re-running `install` stops the running default-folder agent and starts the new one.)
 - Executable path must not contain `%`, and the full registered command line must fit within 259 UTF-16 code units.
-- Logs are appended to `%LOCALAPPDATA%\herdvia\herdvia.log` (lines older than 180 days are removed, and the file is trimmed when it exceeds 10 MiB). If the agent exits unexpectedly, Windows does not restart it until the next sign-in.
+- Logs are appended to `%LOCALAPPDATA%\herdvia\herdvia.log` (lines older than 180 days are removed, and the file is trimmed when it exceeds 10 MiB).
 
 </details>
 
@@ -832,6 +834,7 @@ After upgrading, `herdvia doctor` warns if the running agent is still the old ex
 | **`peers`** | Allowed peer list (`<name> <EndpointId> <in\|out\|both>` per line). Managed via `listen` / `connect` or `allow` / `accept` / `revoke`. |
 | **`agent.sock`** | Local Unix domain socket on macOS/Unix (Windows uses a per-SID named pipe instead). |
 | **`agent.lock`** | Windows only: lock file held while the agent runs so only one agent uses the data folder. Remains on disk after the agent stops. |
+| **`supervisor.lock`** | Windows only: lock file held by the automatic startup process that restarts the agent, so only one runs. Remains on disk after it stops. |
 | **Log (macOS auto-start)** | `~/Library/Logs/herdvia.log` |
 | **Log (Windows auto-start)** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **Log (`herdvia agent` foreground)** | `stderr` |

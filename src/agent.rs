@@ -10,6 +10,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use tokio::task::{AbortHandle, JoinSet};
 
@@ -43,7 +44,10 @@ pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
                 }
             }
             incoming = network.endpoint.accept() => {
-                let Some(incoming) = incoming else { break Ok(()); };
+                // Not a requested stop: exit code 0 would keep the agent from being started again.
+                let Some(incoming) = incoming else {
+                    break Err(io::Error::other("the network endpoint closed"));
+                };
                 let network = network.clone();
                 sessions.spawn(async move {
                     // Not a client's first packet: usually a relay's late answer to this endpoint's
@@ -79,7 +83,13 @@ pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
                     _ => {}
                 }
             }
-            _ = connectors.join_next(), if !connectors.is_empty() => {},
+            ended = connectors.join_next(), if !connectors.is_empty() => {
+                // An aborted one is no longer wanted. After a panic nothing would dial that peer
+                // again until the agent is restarted.
+                if let Some(Err(err)) = ended && err.is_panic() {
+                    break Err(io::Error::other(format!("connection task: {err}")));
+                }
+            }
             // Awaited here, so the agent stops listening only after a trim finishes.
             _ = trim_checks.tick(), if log_file.is_some() => {
                 if let Some(path) = &log_file {
@@ -95,7 +105,8 @@ pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
     while sessions.join_next().await.is_some() {}
     while connectors.join_next().await.is_some() {}
     network.streams_ended().await;
-    network.endpoint.close().await;
+    // After an error nothing else would end a process that hangs here.
+    let _ = tokio::time::timeout(Duration::from_secs(10), network.endpoint.close()).await;
     result
 }
 

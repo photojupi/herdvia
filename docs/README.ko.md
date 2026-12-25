@@ -564,7 +564,7 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 | `herdvia doctor` | 아무것도 변경하지 않고 이 PC의 설정 상태(실행 파일, 데이터 폴더, `secret.key`, `peers`, `herdr-core`, 자동 시작, 에이전트, 중계 서버, 피어 연결, 대기 목록의 접속 시도)를 점검합니다. `ok`/`warn`/`fail` 줄을 출력하며(피어 연결은 피어마다 한 줄, 앞 단계가 실패하면 의존하는 뒤 점검 생략), 실패한 항목이 하나라도 있으면 종료 코드 `1`로 끝납니다. [`herdvia doctor` 실행하기](#run-herdvia-doctor) 참고. |
 | `herdvia --version` | `herdvia <버전>`을 출력합니다. |
 | `herdvia --help` | 명령어 개요와 사용법을 출력하며(`-h`, `herdvia help`도 동일), `herdvia <command> --help`(`-h`)로 개별 명령어의 사용법과 예시를 볼 수 있습니다. 어떤 파일도 읽지 않으며 에이전트가 실행 중일 필요가 없습니다. |
-| `herdvia agent` | 에이전트를 포그라운드에서 실행합니다 (`Ctrl-C`로 종료). Windows에서 `herdvia agent --log`는 출력을 `%LOCALAPPDATA%\herdvia\herdvia.log`에 이어 씁니다. |
+| `herdvia agent` | 에이전트를 포그라운드에서 실행합니다 (`Ctrl-C`로 종료). Windows에서 `herdvia agent --log`는 출력을 `%LOCALAPPDATA%\herdvia\herdvia.log`에 이어 쓰고, 에이전트가 예기치 않게 종료되면 다시 시작합니다. |
 | `herdvia agent install` | 로그인 시 자동 시작을 등록하고 즉시 에이전트를 시작합니다 (macOS, Windows). |
 | `herdvia agent uninstall` | 자동 시작 에이전트를 멈추고 등록을 해제합니다. 데이터 폴더와 로그는 유지됩니다. |
 | `herdvia agent reload` | 실행 중인 에이전트가 `peers`를 다시 읽고 대기 중인 아웃바운드 연결을 즉시 재시도하게 하며 `reloaded: peers re-read; waiting connections retry now`를 출력합니다. 실행 중인 에이전트가 없으면 종료 코드 `255`로 실패합니다(`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`). 에이전트가 오류를 반환하거나 macOS/Unix에서 1초 동안 요청을 계속 거부해도 종료 코드 `255`로 끝납니다. |
@@ -601,13 +601,15 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 `herdvia agent install`은 현재 사용자의 레지스트리 `Run` 키(`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)에 `conhost.exe --headless "<herdvia.exe 경로>" agent --log`를 등록하고, 콘솔 창 없이 즉시 백그라운드로 띄웁니다. 관리자 권한이나 Windows 서비스·작업 스케줄러를 사용하지 않습니다.
 
 - **반드시 일반 PowerShell 창에서 실행하세요.** 관리자 권한 PowerShell에서는 실행을 거부하며, 에이전트 자체도 "관리자 권한으로 실행"한 창에서는 시작을 거부합니다([보안 모델](#security-model) 참고).
+- **재시작:** 에이전트가 예기치 않게 종료되면 함께 실행되는 두 번째 `herdvia.exe` 프로세스가 5초 뒤 다시 시작합니다. 종료가 반복되면 간격이 두 배씩 최대 5분까지 늘어나고, 10분 이상 실행된 뒤에는 5초로 돌아갑니다.
+- **중지:** `herdvia agent uninstall`을 실행하세요. 작업 관리자에서 끝낸 에이전트는 다시 시작됩니다. `install`과 `uninstall`은 응답하지 않는 에이전트도 종료합니다.
 
 <details>
 <summary>기타 조건과 로그 파일</summary>
 
 - `HERDVIA_DIR`이 설정돼 있거나, 아직 자동 시작 등록이 없는 상태에서 수동 실행 중인 에이전트가 있으면 거부합니다(이미 자동 시작이 등록돼 있다면 기존 기본 폴더 에이전트를 멈추고 새 에이전트로 교체합니다).
 - 실행 파일 경로에 `%`가 포함되면 안 되며, 등록 명령줄 전체 길이는 259 UTF-16 코드 단위 이내여야 합니다.
-- 로그는 `%LOCALAPPDATA%\herdvia\herdvia.log`에 이어서 기록됩니다(180일이 지난 줄은 삭제되고, 파일 크기가 10 MiB를 넘으면 정리됩니다). 에이전트가 예기치 않게 종료되면 Windows가 자동으로 재시작하지 않으며 다음 로그온 때 다시 시작됩니다.
+- 로그는 `%LOCALAPPDATA%\herdvia\herdvia.log`에 이어서 기록됩니다(180일이 지난 줄은 삭제되고, 파일 크기가 10 MiB를 넘으면 정리됩니다).
 
 </details>
 
@@ -856,6 +858,7 @@ Run herdvia agent reload to retry now.
 | **`peers`** | 피어 허용 목록 (줄마다 `<이름> <EndpointId> <in\|out\|both>`, `listen`·`connect` 또는 `allow`·`accept`·`revoke`로 관리) |
 | **`agent.sock`** | macOS/Unix 로컬 Unix 도메인 소켓 (Windows는 대신 사용자 SID별 이름 있는 파이프 사용) |
 | **`agent.lock`** | Windows 전용. 데이터 폴더 하나에 에이전트가 하나만 실행되도록 실행 중 잠가 두는 파일이며, 에이전트가 멈춘 뒤에도 파일은 남습니다. |
+| **`supervisor.lock`** | Windows 전용. 에이전트를 다시 시작하는 자동 시작 프로세스가 하나만 실행되도록 실행 중 잠가 두는 파일이며, 프로세스가 멈춘 뒤에도 파일은 남습니다. |
 | **로그 (macOS 자동 시작)** | `~/Library/Logs/herdvia.log` |
 | **로그 (Windows 자동 시작)** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **로그 (`herdvia agent` 수동 실행)** | 표준 오류 (`stderr`) |

@@ -13,6 +13,7 @@ pub mod launchd;
 #[path = "autostart_windows.rs"]
 pub mod launchd;
 mod log;
+pub use log::hook_panics;
 pub mod network;
 pub mod pair;
 pub mod peers;

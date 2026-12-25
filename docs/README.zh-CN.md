@@ -564,7 +564,7 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 | `herdvia doctor` | 在不做任何修改的前提下检查本机配置（可执行文件、数据目录、`secret.key`、`peers`、`herdr-core`、自动启动、代理、中继、对端连接、待确认连入请求）。输出以 `ok`/`warn`/`fail` 开头的检查行（对端连接为每个对端一行；前置步骤失败时省略后续依赖项），若有任一检查失败则以退出码 `1` 结束。详见[运行 `herdvia doctor`](#run-herdvia-doctor)。 |
 | `herdvia --version` | 输出 `herdvia <版本号>`。 |
 | `herdvia --help` | 输出命令概览与用法（`-h` 与 `herdvia help` 相同），或运行 `herdvia <command> --help`（`-h`）查看单个命令的用法与示例。不读取任何文件，无需代理正在运行。 |
-| `herdvia agent` | 在前台运行代理（按 `Ctrl-C` 停止）。在 Windows 上，`herdvia agent --log` 会将输出追加至 `%LOCALAPPDATA%\herdvia\herdvia.log`。 |
+| `herdvia agent` | 在前台运行代理（按 `Ctrl-C` 停止）。在 Windows 上，`herdvia agent --log` 会将输出追加至 `%LOCALAPPDATA%\herdvia\herdvia.log`，并在代理意外退出时重新启动它。 |
 | `herdvia agent install` | 注册登录自动启动并立即启动代理（支持 macOS、Windows）。 |
 | `herdvia agent uninstall` | 停止后台自启代理并移除自启注册（保留数据目录与日志文件）。 |
 | `herdvia agent reload` | 让运行中的代理重新读取 `peers` 并立即重试等待中的出站连接，输出 `reloaded: peers re-read; waiting connections retry now`。若代理未运行则以退出码 `255` 失败（`herdvia: agent is not running; start it with 'herdvia agent install' (or 'herdvia agent' in a terminal)`）。若代理返回错误，或在 macOS/Unix 上持续 1 秒拒绝该请求，同样以退出码 `255` 结束。 |
@@ -601,13 +601,15 @@ cargo install --locked --git https://github.com/photojupi/herdvia
 `herdvia agent install` 会在当前用户的注册表 `Run` 键（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）下写入启动项，登录时通过 `conhost.exe --headless "<herdvia.exe路径>" agent --log` 无窗口后台启动，并在安装当下立即拉起。全程无需管理员权限，不创建系统服务或计划任务。
 
 - **必须在普通（非管理员）PowerShell 窗口中运行**——管理员窗口中会拒绝执行，代理本身也会拒绝在“以管理员身份运行”打开的窗口中启动（参见[安全模型](#security-model)）。
+- **重新启动：** 若代理意外退出，同时运行的第二个 `herdvia.exe` 进程会在 5 秒后重新启动它。若代理反复退出，间隔会逐次加倍，最长 5 分钟；代理运行满 10 分钟后再退出时，间隔恢复为 5 秒。
+- **停止：** 请运行 `herdvia agent uninstall`。在任务管理器中结束的代理会被重新启动。`install` 和 `uninstall` 也会结束不再响应的代理。
 
 <details>
 <summary>其他条件与日志文件</summary>
 
 - 若设置了 `HERDVIA_DIR`，或尚未注册自启时已有前台代理正在运行，则会拒绝安装（若已注册过自启，再次运行 `install` 会停止正在运行的默认数据目录代理并启动新代理）。
 - 可执行文件路径不能包含 `%`，且完整注册命令行长度不得超过 259 个 UTF-16 代码单元。
-- 日志写入 `%LOCALAPPDATA%\herdvia\herdvia.log`（超过 180 天的行会被删除，文件超过 10 MiB 时会被截短）。若代理意外退出，Windows 不会自动重启，将在下次登录时重新启动。
+- 日志写入 `%LOCALAPPDATA%\herdvia\herdvia.log`（超过 180 天的行会被删除，文件超过 10 MiB 时会被截短）。
 
 </details>
 
@@ -856,6 +858,7 @@ Run herdvia agent reload to retry now.
 | **`peers`** | 对端授权列表（每行 `<名称> <EndpointId> <in\|out\|both>`，通过 `listen`、`connect` 或 `allow`、`accept`、`revoke` 管理） |
 | **`agent.sock`** | macOS/Unix 本地 Unix 域套接字（Windows 改用按用户 SID 区分的命名管道） |
 | **`agent.lock`** | 仅限 Windows：代理运行期间锁定的文件，确保同一数据目录只有一个代理在运行。代理停止后该文件仍会保留。 |
+| **`supervisor.lock`** | 仅限 Windows：负责重新启动代理的自动启动进程在运行期间锁定的文件，确保只有一个这样的进程在运行。该进程停止后文件仍会保留。 |
 | **日志（macOS 自动启动）** | `~/Library/Logs/herdvia.log` |
 | **日志（Windows 自动启动）** | `%LOCALAPPDATA%\herdvia\herdvia.log` |
 | **日志（`herdvia agent` 前台运行）** | 标准错误输出（`stderr`） |
