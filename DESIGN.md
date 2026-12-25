@@ -416,7 +416,8 @@ v0.1.4 이하의 에이전트는 프레임 계층에서 길이(6~7바이트)와 
   경고를 stderr에 쓰되 등록은 한다.
 - `RunAtLoad`와 `KeepAlive`를 켠다. 로그는 `~/Library/Logs/herdvia.log`에 표준 출력·오류를 모은다. 에이전트가 M3의 규칙(10 MiB, 180일)으로 정리한다.
 - `ProcessType`을 `Interactive`로 둔다. 지정하지 않으면 launchd가 에이전트와 그 자식 `herdr-core connect`의 우선순위를 20으로 묶는다.
-  합성 CPU 부하(macOS, 10코어)에서 소켓 왕복 p95가 미지정은 48~117ms, `Interactive`는 0.03ms 이하였다. 부하가 없으면 차이가 없다.
+  보통 우선순위(31)의 합성 CPU 부하(macOS, 10코어)에서 소켓 왕복 p95가 미지정은 48~117ms, `Interactive`는 0.03ms 이하였다. 부하가 없으면 차이가 없다.
+  부하의 우선순위가 더 높으면(37) `Interactive`도 12.5ms였다(1회 측정).
   코드에서 QoS를 올려도 이 상한을 넘지 못한다. `Adaptive`는 XPC 활동이 없으면 우선순위 4로 내려가므로 쓰지 않는다.
 - plist의 `EnvironmentVariables`에 `PATH`를 넣는다. 값은 `$HOME/.local/bin`을 앞에 둔 기본 경로다
   (connect 줄은 `$HOME/.local/bin/herdr-core`로도 찾으므로 필수는 아니다).
