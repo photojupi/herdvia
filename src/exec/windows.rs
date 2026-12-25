@@ -20,11 +20,11 @@ use windows_sys::Win32::{
     System::{
         Pipes::CreatePipe,
         Threading::{
-            CREATE_NO_WINDOW, CreateProcessW, DeleteProcThreadAttributeList,
-            EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
-            LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
-            STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
-            WaitForSingleObject,
+            ABOVE_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CreateProcessW,
+            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
+            STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
         },
     },
 };
@@ -126,6 +126,8 @@ pub(super) fn spawn(command: Command) -> io::Result<(Child, ChildGuard)> {
     let mut args = wide(OsStr::new(&args))?;
     let mut info = PROCESS_INFORMATION::default();
     // HANDLE_LIST restricts inheritance to these three pipe ends.
+    // The agent's priority is not inherited, so connect gets it here. What connect starts
+    // (a core that hosts terminals) goes back to normal.
     // SAFETY: all strings are NUL-terminated, args is writable, the attribute
     // array and its handles outlive this call, and info is writable storage.
     if unsafe {
@@ -135,7 +137,7 @@ pub(super) fn spawn(command: Command) -> io::Result<(Child, ChildGuard)> {
             null(),
             null(),
             1,
-            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+            ABOVE_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
             null(),
             home.as_ptr(),
             &startup.StartupInfo,
@@ -270,5 +272,26 @@ impl Drop for Attributes {
     fn drop(&mut self) {
         // SAFETY: the initialized list is still allocated and is deleted once.
         unsafe { DeleteProcThreadAttributeList(self.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Threading::GetPriorityClass;
+
+    #[test]
+    fn the_child_starts_above_normal_priority() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        // cmd.exe stands in for herdr-core.exe: it waits for input on its open stdin.
+        let (child, _guard) = spawn(Command {
+            executable: system.join("System32/cmd.exe"),
+            home: system,
+            session: None,
+        })
+        .unwrap();
+        // SAFETY: child owns the live process handle.
+        let class = unsafe { GetPriorityClass(child.process.as_raw_handle()) };
+        assert_eq!(class, ABOVE_NORMAL_PRIORITY_CLASS);
     }
 }

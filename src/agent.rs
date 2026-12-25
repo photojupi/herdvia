@@ -18,6 +18,10 @@ use tokio::task::{AbortHandle, JoinSet};
 pub async fn run(log_file: Option<PathBuf>) -> io::Result<()> {
     ipc::reject_root()?;
     ipc::reject_elevated()?;
+    #[cfg(windows)]
+    if let Err(err) = crate::launchd::raise_priority() {
+        log::line(log::Kind::Other, &format!("cannot raise priority: {err}"));
+    }
     let mut shutdown = ipc::Shutdown::new()?;
     let dir = ipc::data_dir()?;
     let network = Network::bind(dir.clone()).await?;

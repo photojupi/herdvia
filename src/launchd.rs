@@ -207,6 +207,8 @@ fn xml_path(path: &Path) -> io::Result<String> {
         .replace('\'', "&apos;"))
 }
 
+/// ProcessType: without it launchd caps the agent and the herdr-core connect children at a low
+/// priority, so a busy Mac delays every keystroke. Raising it from code cannot pass that cap.
 fn plist(home: &Path, executable: &Path) -> io::Result<String> {
     let executable = xml_path(executable)?;
     let log = xml_path(&home.join(LOG))?;
@@ -227,6 +229,8 @@ fn plist(home: &Path, executable: &Path) -> io::Result<String> {
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
     <key>StandardOutPath</key>
     <string>{log}</string>
     <key>StandardErrorPath</key>
@@ -341,6 +345,7 @@ mod tests {
         )));
         assert!(xml.contains("<key>RunAtLoad</key>\n    <true/>"));
         assert!(xml.contains("<key>KeepAlive</key>\n    <true/>"));
+        assert!(xml.contains("<key>ProcessType</key>\n    <string>Interactive</string>"));
         for key in ["StandardOutPath", "StandardErrorPath"] {
             assert!(xml.contains(&format!(
                 "<key>{key}</key>\n    <string>{}/한 글 &amp; &lt;home&gt;&quot;&apos;/Library/Logs/herdvia.log</string>",

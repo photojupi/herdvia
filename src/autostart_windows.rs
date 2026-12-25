@@ -29,9 +29,10 @@ use windows_sys::{
             },
             SystemInformation::GetSystemDirectoryW,
             Threading::{
-                CREATE_BREAKAWAY_FROM_JOB, CreateProcessW, DETACHED_PROCESS, GetCurrentProcess,
-                OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
-                PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+                ABOVE_NORMAL_PRIORITY_CLASS, CREATE_BREAKAWAY_FROM_JOB, CreateProcessW,
+                DETACHED_PROCESS, GetCurrentProcess, OpenProcess, OpenProcessToken,
+                PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW,
+                SetPriorityClass, TerminateProcess, WaitForSingleObject,
             },
         },
     },
@@ -127,6 +128,16 @@ pub(crate) fn elevated() -> io::Result<bool> {
         return Err(io::Error::last_os_error());
     }
     Ok(elevation.TokenIsElevated != 0)
+}
+
+/// Moves this process above the normal priority that builds and other work run at, so that a busy
+/// PC does not delay keystrokes. Child processes do not inherit it.
+pub(crate) fn raise_priority() -> io::Result<()> {
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that is always valid for this process.
+    if unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn log_path() -> io::Result<PathBuf> {
@@ -431,4 +442,18 @@ fn start_detached(mut command: Vec<u16>) -> io::Result<()> {
         drop(OwnedHandle::from_raw_handle(info.hProcess));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Threading::GetPriorityClass;
+
+    #[test]
+    fn raise_priority_moves_this_process_above_normal() {
+        raise_priority().unwrap();
+        // SAFETY: GetCurrentProcess returns a pseudo-handle that is always valid.
+        let class = unsafe { GetPriorityClass(GetCurrentProcess()) };
+        assert_eq!(class, ABOVE_NORMAL_PRIORITY_CLASS);
+    }
 }

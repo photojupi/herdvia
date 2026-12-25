@@ -415,6 +415,9 @@ v0.1.4 이하의 에이전트는 프레임 계층에서 길이(6~7바이트)와 
 - 실행 경로는 `install`을 실행한 그 실행 파일의 절대 경로다. 임시 폴더나 빌드 폴더(`target/`) 안에서 실행하면
   경고를 stderr에 쓰되 등록은 한다.
 - `RunAtLoad`와 `KeepAlive`를 켠다. 로그는 `~/Library/Logs/herdvia.log`에 표준 출력·오류를 모은다. 에이전트가 M3의 규칙(10 MiB, 180일)으로 정리한다.
+- `ProcessType`을 `Interactive`로 둔다. 지정하지 않으면 launchd가 에이전트와 그 자식 `herdr-core connect`의 우선순위를 20으로 묶는다.
+  합성 CPU 부하(macOS, 10코어)에서 소켓 왕복 p95가 미지정은 48~117ms, `Interactive`는 0.03ms 이하였다. 부하가 없으면 차이가 없다.
+  코드에서 QoS를 올려도 이 상한을 넘지 못한다. `Adaptive`는 XPC 활동이 없으면 우선순위 4로 내려가므로 쓰지 않는다.
 - plist의 `EnvironmentVariables`에 `PATH`를 넣는다. 값은 `$HOME/.local/bin`을 앞에 둔 기본 경로다
   (connect 줄은 `$HOME/.local/bin/herdr-core`로도 찾으므로 필수는 아니다).
 - `HERDVIA_DIR`이 설정된 채 `install`하면 거부한다. 자동 시작은 기본 데이터 폴더만 쓴다.
@@ -615,6 +618,8 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
 - `HERDVIA_DIR`이 설정된 채 `install`하면 거부한다(macOS와 같다).
 - `install`은 변경 전에 `TokenElevation`을 검사해 상승된 관리자 토큰이면 거부하고, 관리자 권한이 아닌 일반 PowerShell에서 실행하도록 안내한다(`uninstall`에는 적용하지 않는다).
   에이전트(M5a)와 달리 UAC가 꺼진 상승 토큰도 거부한다. doctor의 관리자 경고도 이 `install` 기준이다.
+- 에이전트는 시작할 때 자기 우선순위를 `ABOVE_NORMAL`로 올린다. 실패하면 로그만 남기고 계속한다. 이 등급은 상속되지 않으므로 `herdr-core connect`를 띄울 때도 같은 등급을 준다.
+  connect가 띄우는 코어와 그 안의 터미널은 보통 등급으로 돌아간다. 부하 때의 효과는 재지 않았다.
 - `install`은 등록 전에 실행 파일 경로에 `%`가 있으면 거부한다(conhost의 환경 변수 확장 방지). Run 명령줄은 NUL을 제외하고 최대 259 UTF-16 코드 단위다.
 - 에이전트가 이미 떠 있을 때의 `install`: Run 값이 이미 있으면(재설치) 떠 있는 에이전트를 끝내고 새로 등록·시작한다.
   Run 값이 없으면(수동 실행 중) 실패한다고 알리고 아무것도 바꾸지 않는다.
