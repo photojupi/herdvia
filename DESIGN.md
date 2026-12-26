@@ -687,8 +687,10 @@ M5b: Windows 자동 시작(`agent install`/`uninstall`). M5a 실기 확인 뒤�
 - 로그에는 tokio의 I/O 드라이버(`runtime/io/driver.rs`)가 OS 오류 1450(ERROR_NO_SYSTEM_RESOURCES)으로 panic한 기록이 있다. 이 줄에는 시각이 없고, 앞줄은 01:57, 뒷줄은 다시 시작한 02:37의 것이다.
   1450이 난 이유는 모른다. 멈춘 뒤에 잰 커밋 메모리가 한도의 약 96%여서 메모리 부족을 의심할 뿐이다.
 - 그래서 런타임의 panic은 101로 끝내고(M3), Windows에 감독 프로세스를 두고, `install`·`uninstall`이 답하지 않는 에이전트도 끝내게 했다(위 "M5b 설계").
-- 실제 Windows에서 확인하지 않은 것(2026-12-26 기준): 이 변경 전체. 로그온 때의 시작, 감독 프로세스의 다시 시작, 이전 버전 위의 재설치, 오류 1450의 재현이 모두 포함된다.
-  Windows용 단위 테스트와 `install`·`uninstall`·다시 시작의 종단 시험은 wine에서만 돌렸다. wine의 Restart Manager와 `conhost.exe --headless`는 쓸 수 없어 둘 다 대역으로 시험했다.
+- 실제 Windows에서 확인한 것(2026-12-26): CI의 windows-latest에서 단위 테스트가 통과했다. 드라이버를 망가뜨린 프로세스의 종료와, 파이프가 모두 사용 중일 때 진짜 Restart Manager로 에이전트를 찾아 끝내기가 들어 있다.
+  쓰던 PC 한 대(빌드 26300)에서는 실행 중인 0.1.9 위의 `install`, 강제로 끝낸 에이전트가 5초와 10초 뒤에 다시 뜨는 것, 다시 시작을 기다리는 동안의 `install`을 확인했다. 강제로 끝낸 뒤 피어와 다시 연결되는 것은 다른 PC의 로그로 보았다.
+- 확인하지 않은 것: 로그온 때의 시작, 로그오프와 종료, 실제 설치에서의 `uninstall`과 멈춘 에이전트의 교체, 오류 1450의 재현, 메모리가 모자라는 동안의 다시 시작.
+  `uninstall`과 멈춘 0.1.9의 교체는 wine에서만 처음부터 끝까지 돌렸고, wine의 Restart Manager와 `conhost.exe --headless`는 쓸 수 없어 둘 다 대역이었다.
 
 ## 피어 등록: pending / accept
 
